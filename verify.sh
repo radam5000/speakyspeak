@@ -150,6 +150,11 @@ queue-count badge|the menu-bar count became a dot in 1.2.26
 brew install|Homebrew stopped being needed in 1.2.30
 step 7|INSTALL.md has four steps since 1.2.30
 how many are waiting|the menu-bar count became a dot in 1.2.26
+Glassier|the glass looks were removed 2026-11-29: one opaque card
+Accent colour|the accent slider was removed 2026-11-29: one terracotta
+Read scripted runs too|its Settings switch was removed 2026-11-29 (the speak-headless knob stays)
+Email draft|the report buttons are Email and Ask Claude since 2026-11-29
+Settings ▸ Appearance ▸ Glow|the glow was removed 2026-11-29
 RETIRED
 
 # the guide has to actually cover what Adam asked it to cover

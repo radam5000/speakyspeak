@@ -53,11 +53,11 @@ Each line: where, what to do, what you should hear.
 21. Speech: "Speak Claude's replies, checkbox", "Voice, pop up", "Preview
     voice, button", "Read replies, pop up".
 22. Preview button label becomes "Stop preview" while playing.
-23. Appearance: "Mini player, pop up", "Accent colour hue, slider",
-    "Reset accent colour to the default, button", "Show mini player, pop up".
+23. Player: "Mini player comes up, pop up", "Show Claude usage and status,
+    checkbox".
 24. About: press "Check for updates", hold focus still. Expect "SpeakySpeak is
     up to date" spoken without focus moving.
-25. Report an issue: press the Claude button. Expect "Prompt copied. Paste it
+25. About ▸ Report an issue: press "Ask Claude". Expect "Prompt copied. Paste it
     into Claude Code." spoken.
 
 ## Sanity sweep

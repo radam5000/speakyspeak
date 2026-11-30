@@ -36,7 +36,7 @@ fresh; expect "the real guide covers the real app" ""
 fresh; plant 's = s.replace("Section(\"Speech\") {", "Section(\"Speech\") {\n                Toggle(\"Brand new switch\", isOn: .constant(true))", 1)' main.swift
 expect "a new Settings toggle with no guide entry" "Brand new switch"
 
-fresh; plant 's = s.replace("Text(\"How to use it\")", "Text(\"Mystery row\")", 1)' main.swift
+fresh; plant 's = s.replace("LabeledContent(\"Help\")", "LabeledContent(\"Mystery row\")", 1)' main.swift
 expect "a new Settings row label with no guide entry" "Mystery row"
 
 fresh; plant 's = s.replace("#!/bin/bash", "#!/bin/bash\n# reads ~/.claude/speak-brandnew", 1)' hooks/speak-reply.sh

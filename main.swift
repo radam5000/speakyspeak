@@ -69,7 +69,6 @@ func quitForGood() {
 // MARK: - Anthropic-flavored palette
 
 extension Notification.Name {
-    static let speakyAccentChanged = Notification.Name("speakyAccentChanged")
     static let speakyHUDPreview = Notification.Name("speakyHUDPreview")
     static let speakyOpenDeck = Notification.Name("speakyOpenDeck")
     static let speakyPopOut = Notification.Name("speakyPopOut")   // object: the NSRect (as NSValue) to open near
@@ -88,54 +87,14 @@ struct Theme {
     let bg, card, cardStroke, text, secondary, track, hover: Color
     let swirlIntensity: Double
 
-    // The accent is one slider the user drags from end to end. Most of the
-    // track is a hue sweep at fixed saturation and brightness, so every colour
-    // keeps the app's muted register instead of going fluorescent; the last
-    // fifth leaves colour behind entirely and ramps white to grey to black,
-    // for people who do not want a colour at all (Adam, 2026-08-25).
-    //
-    // Default is the Claude terracotta this shipped with: #D97757 is hue 14.8°,
-    // and #BC5F3D (the gradient's deep end) is the same hue carrying more
-    // saturation and less brightness.
-    private static let hueSpan = 0.80
-    private static let accentSat = 0.599, accentBri = 0.851
-    private static let deepSat = 0.676, deepBri = 0.737
-    static let defaultAccentTone: Double = (14.769 / 360) * hueSpan
-
-    // Cached rather than read from UserDefaults on every access: these are
-    // touched many times per animation frame. SettingsStore writes it on change.
-    static var accentTone: Double = {
-        let d = UserDefaults.standard
-        if let t = d.object(forKey: "accentTone") as? Double { return min(max(0, t), 1) }
-        // pre-neutrals the slider WAS the hue; fold an old pick onto the new
-        // track so nobody's chosen colour silently changes underneath them
-        if let h = d.object(forKey: "accentHue") as? Double { return min(max(0, h), 1) * hueSpan }
-        return defaultAccentTone
-    }()
-
-    private static func hsb(_ t: Double, deep: Bool) -> (h: Double, s: Double, b: Double) {
-        if t < hueSpan {
-            return (t / hueSpan, deep ? deepSat : accentSat, deep ? deepBri : accentBri)
-        }
-        // neutral tail: white at the seam, black at the far end
-        let u = min(max(0, (t - hueSpan) / (1 - hueSpan)), 1)
-        let bri = 1 - u
-        return (0, 0, deep ? max(0, bri - 0.12) : bri)
-    }
-
-    static var accent: Color {
-        let c = hsb(accentTone, deep: false)
-        return Color(hue: c.h, saturation: c.s, brightness: c.b)
-    }
-    static var accentDeep: Color {
-        let c = hsb(accentTone, deep: true)
-        return Color(hue: c.h, saturation: c.s, brightness: c.b)
-    }
-    // for AppKit surfaces (the menu-bar badge), which cannot take a SwiftUI Color
-    static var accentNS: NSColor {
-        let c = hsb(accentTone, deep: false)
-        return NSColor(hue: c.h, saturation: c.s, brightness: c.b, alpha: 1)
-    }
+    // One accent, the Claude terracotta the app shipped with: #D97757, and
+    // #BC5F3D for the deep end of a gradient. The accent slider and its
+    // notification are gone (Adam, 2026-11-29: "I don't know if we should have
+    // the color augmentation thing. I think that's pointless").
+    static let accent = Color(hex: 0xD97757)
+    static let accentDeep = Color(hex: 0xBC5F3D)
+    // for AppKit surfaces (the menu-bar icon), which cannot take a SwiftUI Color
+    static let accentNS = NSColor(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0, alpha: 1)
 
     static func of(_ scheme: ColorScheme) -> Theme {
         scheme == .dark
@@ -390,10 +349,6 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // drives the "back one track" button's enabled state (published so the
     // transport updates); the ids themselves live in `history` below
     @Published private(set) var historyCount = 0
-    // bumped on every flash-worthy event (a reply starts, skip, back, restart);
-    // the mini HUD watches this to fire its bright white "here I am" flash
-    @Published private(set) var flashTick = 0
-    func triggerFlash() { flashTick &+= 1 }
 
     // A reply is queued but held behind a paused one — the HUD ripples rainbow
     // until any interaction (hover counts) or until playback resumes.
@@ -819,7 +774,6 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         startPlayer(p)
         isPlaying = true
         startMeter()
-        triggerFlash()   // new reply / skip / back all land here → flash
         dlog("playing \(item.id) (\(item.project))")
         holdIfMicOn()
     }
@@ -1012,8 +966,8 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // reply → restart it; only when already near the start does it jump to the
     // previously-played reply (and if there's none earlier, it just restarts).
     func backTrack() {
-        if currentID != nil, progress > 3 { seek(to: 0); triggerFlash(); return }
-        if !playPrevious(), currentID != nil { seek(to: 0); triggerFlash() }
+        if currentID != nil, progress > 3 { seek(to: 0); return }
+        if !playPrevious(), currentID != nil { seek(to: 0) }
     }
 
     // MARK: - Quiet while you dictate (Adam, 2026-11-22: "When I start
@@ -2527,17 +2481,33 @@ func fmtRate(_ r: Double) -> String {
 // relative to the window (it moved the window 1pt, then nothing).
 struct WindowDragArea: NSViewRepresentable {
     final class Handle: NSView {
+        // Ours alone: a clear NSView answers true by default, and the top of
+        // this row is the hidden title bar, where the window server could
+        // start a drag of its own.
+        override var mouseDownCanMoveWindow: Bool { false }
+        // The pointer in SCREEN coordinates, read fresh, never converted from
+        // the event's locationInWindow. That point is relative to where the
+        // window was when the event was made; by the time it is handled the
+        // last setFrameOrigin has already moved the window, so converting it
+        // with today's frame lands off by the last step and the window chased
+        // its own movement: it jittered under the pointer (Adam, 11/29: "the
+        // window is kind of glitchy when i drag it around", then "still
+        // jittery" after the title-bar fix alone).
         private var grab: (mouse: NSPoint, origin: NSPoint)?
         override func mouseDown(with e: NSEvent) {
             guard let w = window else { return }
-            grab = (w.convertPoint(toScreen: e.locationInWindow), w.frame.origin)
+            grab = (NSEvent.mouseLocation, w.frame.origin)
         }
         override func mouseDragged(with e: NSEvent) {
             guard let w = window, let g = grab else { return }
-            let m = w.convertPoint(toScreen: e.locationInWindow)
+            let m = NSEvent.mouseLocation
             w.setFrameOrigin(NSPoint(x: g.origin.x + m.x - g.mouse.x, y: g.origin.y + m.y - g.mouse.y))
         }
-        override func mouseUp(with e: NSEvent) { grab = nil }
+        override func mouseUp(with e: NSEvent) {
+            // a drag that moved it is the user's choice of place (PlacementMemory)
+            if let g = grab, let w = window, w.frame.origin != g.origin { PopOutController.shared.userPlaced() }
+            grab = nil
+        }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
     func makeNSView(context: Context) -> Handle { Handle() }
@@ -3298,52 +3268,6 @@ struct DeckRow: View {
     }
 }
 
-// MARK: - Shimmer glow (a bright white flash on every track change / skip)
-//
-// The HUD can be dragged anywhere, so when a reply starts — or you skip/back —
-// it flashes bright glowing white: a hot white rim + white bloom that pops
-// immediately and settles through a couple of soft pulses (~1.4s). A "here I
-// am!" the eye can't miss. Driven by a TimelineView off a start Date; startedAt
-// == nil pauses it (and renders clear).
-struct ShimmerGlow: View {
-    var startedAt: Date?
-    var corner: CGFloat = 15
-    private let duration = 1.4
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: startedAt == nil)) { tl in
-            let e = envelope(at: tl.date)
-            let flash = e.flash   // bright immediate pop, quick fade
-            let glow = e.glow     // softer pulses trailing it
-            let shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
-            ZStack {
-                // a brief bright white wash lighting the whole panel
-                shape.fill(Color.white.opacity(0.30 * flash))
-                // hot white rim + big white bloom — the flash
-                shape.strokeBorder(Color.white.opacity(0.98 * flash), lineWidth: 2 + 3 * flash)
-                    .shadow(color: Color.white.opacity(0.95 * flash), radius: 7 + 16 * flash)
-                    .shadow(color: Color.white.opacity(0.65 * flash), radius: 26 * flash)
-                // trailing white pulses that settle it out
-                shape.strokeBorder(Color.white.opacity(0.7 * glow), lineWidth: 1 + 2 * glow)
-                    .shadow(color: Color.white.opacity(0.7 * glow), radius: 12 * glow)
-            }
-            .opacity(max(flash, glow))
-        }
-        .allowsHitTesting(false)
-    }
-
-    // flash: immediate bright pop that decays fast. glow: two soft pulses that
-    // trail behind and fade out. Both live inside [0, duration].
-    private func envelope(at now: Date) -> (flash: Double, glow: Double) {
-        guard let start = startedAt else { return (0, 0) }
-        let p = now.timeIntervalSince(start) / duration
-        guard p >= 0, p < 1 else { return (0, 0) }
-        let flash = pow(1 - p, 1.8)                 // 1 → 0, front-loaded, lingers a touch
-        let glow = abs(sin(p * .pi * 2)) * (1 - p)  // 0→1→0→1→0, decaying
-        return (flash, glow)
-    }
-}
-
 // MARK: - Updater (public-mirror release channel)
 //
 // Same model as MarkeMark: a version file the app polls, an "Update to X"
@@ -3979,46 +3903,17 @@ struct RainbowRipple: View {
     ]
 }
 extension View {
-    // The mini player's surface. In the glass styles (macOS 26+) it's
-    // translucent, sampling whatever's behind the panel. Classic (or below
-    // macOS 26) is an OPAQUE card.
+    // The mini player's surface: an opaque card, so its contrast never depends
+    // on the wallpaper behind it. The Glassy and Glassier looks are gone
+    // (Adam, 2026-11-29: "fix all the visual problems with the glassy versions,
+    // or maybe we should just get rid of the glassy versions to simplify").
     //
-    // Classic (then named Frosted) used to fill with .regularMaterial, which
-    // is translucent by definition, on a panel that is itself clear and
-    // non-opaque. Over a dark wallpaper the card darkened and took the
-    // secondary text down with it, which is how the reply preview ended up
-    // unreadable on Adam's dark desktop (2026-08-24). Classic exists
-    // precisely so contrast does NOT depend on the backdrop — README calls it
-    // "an opaque card, legible over any wallpaper", and this makes that true.
-    // Now its contrast is exactly the full deck's, which is known to read well.
-    @ViewBuilder
-    func hudSurface(_ style: HUDStyle, cornerRadius r: CGFloat,
-                    fill: Color, stroke: Color) -> some View {
+    // No SwiftUI shadow here: the panel sets hasShadow = true, and the opaque
+    // card gives the window shadow a crisp shape to trace. A soft shadow inside
+    // a clear, non-opaque window draws a grainy halo instead (Adam, 2026-08-24).
+    func hudSurface(cornerRadius r: CGFloat, fill: Color, stroke: Color) -> some View {
         let shape = RoundedRectangle(cornerRadius: r, style: .continuous)
-        if #available(macOS 26, *), style == .glassier {
-            // .clear has NO adaptive behavior, so per Apple's guidance it gets
-            // the dimming layer it requires. The scrim is the theme's own card
-            // colour, not black: it has to lighten a light backdrop and darken
-            // a dark one, because the panel's text follows the appearance.
-            self.background(shape.fill(fill.opacity(0.34)))
-                .glassEffect(.clear, in: shape)
-        } else if #available(macOS 26, *), style == .glassy {
-            // .regular, not .clear. Apple's guidance: regular shifts its tint
-            // and dynamic range to keep labels legible whatever is behind it,
-            // while clear has NO adaptive behavior and needs an explicit
-            // dimming layer under it — which this panel never had, which is
-            // why glass legibility depended on the wallpaper. (Adam picked
-            // glass as the shipped default 2026-08-24, so it has to hold up
-            // on any desktop.)
-            self.glassEffect(.regular, in: shape)
-        } else {
-            // No SwiftUI shadow here: the panel sets hasShadow = true, and now
-            // that the card is opaque the window shadow has a crisp shape to
-            // trace. Adding a soft shadow inside a clear, non-opaque window
-            // draws a grainy halo around the card instead (Adam, 2026-08-24).
-            self.background(shape.fill(fill)
-                                .overlay(shape.strokeBorder(stroke)))
-        }
+        return self.background(shape.fill(fill).overlay(shape.strokeBorder(stroke)))
     }
 }
 
@@ -4028,8 +3923,8 @@ extension View {
 // fades out shortly after it goes quiet. It can be dragged anywhere and carries
 // a full transport — back-track / back-10 / play-pause / forward-10 / skip — so
 // a single click controls what you're hearing without opening the full deck and
-// without the mute/pause "stop everything" side effects. Its surface is Liquid
-// Glass (clear) on macOS 26+.
+// without the mute/pause "stop everything" side effects. Its surface is an
+// opaque card (hudSurface).
 
 struct MiniDeckView: View {
     @ObservedObject var deck = Deck.shared
@@ -4037,17 +3932,11 @@ struct MiniDeckView: View {
     @ObservedObject var mini = MiniHUDController.shared
     @Environment(\.colorScheme) private var scheme
     var onHover: (Bool) -> Void = { _ in }
-    @State private var shimmerStart: Date?   // set when a new reply starts → glow pulse
     @State private var scrubHover = false     // pointer over the progress line
     @State private var scrubbing = false      // drag in progress
 
     var body: some View {
         let theme = Theme.of(scheme)
-        let glass = settings.hudStyle.isGlass && HUDStyle.glassAvailable
-        // One width for every style (Adam, 2026-08-25). The glass variants
-        // used to take 296 because their transport keys carry their own glass
-        // and wanted more room, but a panel that changes size when you change
-        // its skin is the odd thing, and he picked Classic's width.
         let cardW: CGFloat = 264
         VStack(spacing: 8) {
             HStack(spacing: 7) {
@@ -4068,7 +3957,7 @@ struct MiniDeckView: View {
                 MeterReader { m in Spark(size: 12, pulse: deck.isPlaying ? m.level : 0) }
                 Text(deck.current?.title ?? "SpeakySpeak")
                     .font(.system(size: 12, weight: .semibold, design: .serif))
-                    .foregroundStyle(glass ? AnyShapeStyle(.primary) : AnyShapeStyle(theme.text))
+                    .foregroundStyle(theme.text)
                     .lineLimit(1)
                     .layoutPriority(1)   // the name never gets squeezed by the preview
                 // The opening words of what's being read, running across the
@@ -4087,10 +3976,8 @@ struct MiniDeckView: View {
                         // 5.74:1 light / 6.24:1 dark and still reads as
                         // subordinate to the session name. (Adam reported this
                         // twice, 2026-08-24; the card's translucency was the
-                        // other half.) Over glass the system's .secondary
-                        // adapts to the material, so use it there.
-                        .foregroundStyle(glass ? AnyShapeStyle(.secondary)
-                                               : AnyShapeStyle(theme.text.opacity(0.70)))
+                        // other half.)
+                        .foregroundStyle(theme.text.opacity(0.70))
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -4120,13 +4007,13 @@ struct MiniDeckView: View {
             HStack(spacing: 0) {
                 // far left: restart this reply, then step back to the previous one
                 let noBack = deck.currentID == nil && deck.historyCount == 0
-                miniButton("backward.end.fill", theme, glass: glass) { deck.backTrack() }
+                miniButton("backward.end.fill", theme) { deck.backTrack() }
                     .disabled(noBack)
                     .opacity(noBack ? 0.3 : 1)
                 Spacer(minLength: 4)
                 // center cluster: nudge back / play-pause / nudge forward
                 HStack(spacing: 14) {
-                    miniButton("gobackward.10", theme, glass: glass) { deck.skip(-10) }
+                    miniButton("gobackward.10", theme) { deck.skip(-10) }
                     Button(action: { deck.togglePlay() }) {
                         ZStack {
                             Circle().fill(LinearGradient(colors: [Theme.accent, Theme.accentDeep],
@@ -4144,18 +4031,18 @@ struct MiniDeckView: View {
                     .noWindowDrag()
                     .help(deck.isPlaying ? "Pause" : "Play")
                     .accessibilityLabel(deck.isPlaying ? "Pause" : "Play")
-                    miniButton("goforward.10", theme, glass: glass) { deck.skip(10) }
+                    miniButton("goforward.10", theme) { deck.skip(10) }
                 }
                 Spacer(minLength: 4)
                 // far right: skip to the next reply (stop this one)
-                miniButton("forward.end.fill", theme, glass: glass) { deck.playNext() }
+                miniButton("forward.end.fill", theme) { deck.playNext() }
                     .disabled(!deck.isPlaying && !deck.hasQueued)
                     .opacity(!deck.isPlaying && !deck.hasQueued ? 0.35 : 1)
             }
             .padding(.horizontal, 2)
             miniProgress(theme)
             if settings.claudeChin && (demoScene == nil || demoChin) {
-                ClaudeStrip(theme: theme, glass: glass).padding(.top, 6)
+                ClaudeStrip(theme: theme).padding(.top, 6)
                     // the drawer's height, measured unseen (see ClaudeChin)
                     .background(alignment: .top) {
                         ClaudeDetails(theme: theme, rolled: true)
@@ -4176,11 +4063,8 @@ struct MiniDeckView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 11)
         .frame(width: cardW)
-        .hudSurface(settings.hudStyle, cornerRadius: 15, fill: theme.card, stroke: theme.cardStroke)
-        // a touch smaller than the deck's, so it fades out inside the 18pt margin
-        .background(EdgeGlow(level: settings.edgeGlow, cornerRadius: 15, scale: 0.85))
+        .hudSurface(cornerRadius: 15, fill: theme.card, stroke: theme.cardStroke)
         .overlay(RainbowRipple(active: deck.attentionWanted))
-        .overlay(ShimmerGlow(startedAt: shimmerStart))
         .contextMenu { PlayerVisibilityMenu() }
         // transparent margin so the white flash can bloom past the card edge
         // instead of being hard-clipped at the panel's rectangular bounds
@@ -4189,21 +4073,6 @@ struct MiniDeckView: View {
         .onHover { inside in
             if inside { deck.clearAttention() }   // a simple touch ends the ripple
             onHover(inside)
-        }
-        // a fresh reply fires the locate-me glow. onAppear covers the first
-        // reply after launch (the view is built with currentID already set, so
-        // onChange wouldn't catch it); onChange covers every reply after.
-        .onAppear { fireShimmer() }
-        .onChange(of: deck.flashTick) { _, _ in fireShimmer() }
-    }
-
-    // flash bright for ~1.5s, then clear so the TimelineView pauses
-    private func fireShimmer() {
-        guard deck.currentID != nil else { return }
-        let now = Date()
-        shimmerStart = now
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) {
-            if shimmerStart == now { shimmerStart = nil }
         }
     }
 
@@ -4267,23 +4136,12 @@ struct MiniDeckView: View {
         .animation(.easeOut(duration: 0.12), value: live)
     }
 
-    // Glass mode → a real Liquid Glass circular control whose symbol contrast the
-    // system adapts to whatever's behind the panel. Classic mode → the flat icon.
-    @ViewBuilder
-    // One transport for every style: bare glyphs, no key behind them. The
-    // glass styles used to give each button its own .glass circle, and Adam
-    // preferred Classic's flat icons everywhere (2026-08-25). Only the colour
-    // still branches — over glass the system's .primary adapts to the material
-    // while the flat palette's text colour does not.
-    //
-    // This is also what makes one panel width honest: those glass keys were
-    // the reason the glass panels claimed 296 against Classic's 264.
-    private func miniButton(_ symbol: String, _ theme: Theme, glass: Bool, action: @escaping () -> Void) -> some View {
+    // Bare glyphs, no key behind them (Adam preferred flat icons, 2026-08-25).
+    private func miniButton(_ symbol: String, _ theme: Theme, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(glass ? AnyShapeStyle(Color.primary.opacity(0.75))
-                                       : AnyShapeStyle(theme.text.opacity(0.75)))
+                .foregroundStyle(theme.text.opacity(0.75))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
@@ -4337,6 +4195,16 @@ struct MiniDeckView: View {
 // move the panel.
 // Covered by tests/run-panel-drag-test.sh, which extracts the block below.
 // <<<panel-drag
+// Where the pointer is, in SCREEN coordinates, read fresh. The drag never
+// converts an event's locationInWindow back to the screen: that point is
+// relative to where the panel was when the event was made, and by the time it
+// is handled the last setFrameOrigin has already moved the panel, so the
+// conversion lands off by the last step and the panel chases its own motion:
+// it jittered under the pointer (Adam, 11/30: "the mini player is jittery when
+// dragged"; the full deck had the same bug, fixed 11/29 in WindowDragArea).
+// A var only so tests/run-panel-drag-test.sh can stand in for the real cursor.
+var panelDragCursor: () -> NSPoint = { NSEvent.mouseLocation }
+
 final class ClickThroughHostingView<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     required init(rootView: V) { super.init(rootView: rootView) }
@@ -4351,7 +4219,7 @@ final class ClickThroughHostingView<V: View>: NSHostingView<V> {
         grabScreen = nil
         if let w = window, w.isMovableByWindowBackground,
            !vetoesDrag(at: convert(event.locationInWindow, from: nil)) {
-            grabScreen = w.convertPoint(toScreen: event.locationInWindow)
+            grabScreen = panelDragCursor()
             grabOrigin = w.frame.origin
         }
         super.mouseDown(with: event)   // SwiftUI still gets every click
@@ -4360,9 +4228,7 @@ final class ClickThroughHostingView<V: View>: NSHostingView<V> {
     override func mouseDragged(with event: NSEvent) {
         super.mouseDragged(with: event)
         guard let grab = grabScreen, let w = window else { return }
-        // locationInWindow moves with the window, so converting back to screen
-        // gives the cursor's true position however far the panel has travelled
-        let now = w.convertPoint(toScreen: event.locationInWindow)
+        let now = panelDragCursor()   // see panelDragCursor: never the event's point
         let dx = now.x - grab.x, dy = now.y - grab.y
         // a click with a shiver in it stays a click
         if !moving && (dx * dx + dy * dy) < 9 { return }
@@ -4416,6 +4282,79 @@ extension NSStatusBarButton {
     }
 }
 
+// MARK: - Where each player was put, per arrangement of displays
+//
+// Adam, 11/28: "When my computer goes to sleep, and then my external display
+// goes to sleep, and then it comes back up, the window always shows up on the
+// built-in display, and it often changes size and position". A display that
+// sleeps can leave the arrangement altogether; AppKit then moves every window
+// off it, and both players took that forced move for the user's own choice
+// (the mini player's didMove handler, the deck's frame autosave), so nothing
+// put them back when the display woke. Now each player keeps the place the
+// user gave it for each arrangement of displays (the set of screen frames),
+// ignores moves while displays are coming and going, and goes back to its
+// place when an arrangement it knows comes back. deck.log has a "displays"
+// line for each change.
+final class PlacementMemory {
+    private let key: String
+    private var spots: [String: String]
+    private static var settlingUntil = Date.distantPast
+    private static var observers: [NSObjectProtocol] = []
+
+    init(key: String) {
+        self.key = key
+        spots = (UserDefaults.standard.dictionary(forKey: key) as? [String: String]) ?? [:]
+    }
+
+    /// This arrangement of displays, as text: every screen's frame, sorted.
+    static var arrangement: String {
+        NSScreen.screens.map { NSStringFromRect($0.frame) }.sorted().joined(separator: " | ")
+    }
+
+    /// Displays came or went in the last few seconds: a move now is AppKit's, not the user's.
+    static var settling: Bool { Date() < settlingUntil }
+
+    var isEmpty: Bool { spots.isEmpty }
+
+    /// The user put the player here, in this arrangement.
+    func remember(_ r: NSRect) {
+        guard !Self.settling, demoScene == nil else { return }
+        let a = Self.arrangement
+        guard spots[a] != NSStringFromRect(r) else { return }
+        spots[a] = NSStringFromRect(r)
+        UserDefaults.standard.set(spots, forKey: key)
+    }
+
+    /// Where the user put it last time this arrangement was up.
+    func spot() -> NSRect? { spots[Self.arrangement].map(NSRectFromString) }
+
+    /// Once, at launch: displays changing, a display waking, the Mac waking.
+    static func startWatching() {
+        guard observers.isEmpty else { return }
+        let changed: (Notification) -> Void = { n in displaysChanged(n.name.rawValue) }
+        observers.append(NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main, using: changed))
+        let ws = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.screensDidWakeNotification, NSWorkspace.didWakeNotification] {
+            observers.append(ws.addObserver(forName: name, object: nil, queue: .main, using: changed))
+        }
+    }
+
+    // AppKit can tell us before the new arrangement has settled, and a waking
+    // display can come back a second or two after the Mac does: put the
+    // players back in three passes, all inside the settling time.
+    private static func displaysChanged(_ why: String) {
+        settlingUntil = max(settlingUntil, Date().addingTimeInterval(4))
+        dlog("displays: \(why): \(arrangement)")
+        for delay in [0.4, 1.5, 3.2] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                MiniHUDController.shared.displaysChanged()
+                PopOutController.shared.displaysChanged()
+            }
+        }
+    }
+}
+
 final class MiniHUDController: ObservableObject {
     static let shared = MiniHUDController()
 
@@ -4463,9 +4402,11 @@ final class MiniHUDController: ObservableObject {
     // once dragged, the HUD stays where the user put it (persisted across
     // launches) instead of snapping back under the menu-bar icon
     private var userOrigin: CGPoint?
+    // ...and per arrangement of displays, so a display that sleeps and wakes
+    // gets its player back (PlacementMemory)
+    private let memory = PlacementMemory(key: "hudSpots")
     private var programmaticMove = false   // ignore our own setFrame in windowMoved
     private var moveObserver: NSObjectProtocol?
-    private var screenObserver: NSObjectProtocol?
     // last anchor seen from the refresh loop, so flashAttention() can position
     // the panel when the Deck (which has no status-item reference) triggers it
     private weak var lastAnchor: NSStatusBarButton?
@@ -4474,6 +4415,10 @@ final class MiniHUDController: ObservableObject {
         if let s = UserDefaults.standard.string(forKey: "hudUserOrigin") {
             let p = NSPointFromString(s)
             if p != .zero { userOrigin = p }   // (0,0) == never saved
+        }
+        // the first launch that has the memory: today's spot is this arrangement's
+        if let o = userOrigin, memory.isEmpty, NSScreen.screens.contains(where: { $0.frame.contains(o) }) {
+            memory.remember(NSRect(origin: o, size: .zero))
         }
         // a demo can park its mini player somewhere else, in memory only
         if demoScene != nil, let at = ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_AT"] {
@@ -4492,9 +4437,7 @@ final class MiniHUDController: ObservableObject {
         p.level = .statusBar
         p.backgroundColor = .clear
         p.isOpaque = false
-        // With the edge glow on, the glow is the edge: the window shadow
-        // traced the glow's own pixels and drew a dark ring around it (11/22).
-        p.hasShadow = EdgeGlow.level == 0
+        p.hasShadow = true
         p.hidesOnDeactivate = false
         // a titleless borderless panel is anonymous in VoiceOver's window
         // list; the label names it there without drawing anything
@@ -4515,22 +4458,21 @@ final class MiniHUDController: ObservableObject {
             forName: NSWindow.didMoveNotification, object: p, queue: .main) { [weak self] _ in
             self?.windowMoved()
         }
-        // Displays changed (external monitor unplugged, docked, resolution or
-        // arrangement change). position() only runs in show() when the panel
-        // appears from hidden, so in "always visible" mode the frame keeps
-        // coordinates belonging to a screen that no longer exists and the panel
-        // is simply gone — it flickers back during a Mission Control transition
-        // and vanishes again. Re-run position() to clamp it onto a live screen.
-        screenObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didChangeScreenParametersNotification,
-            object: nil, queue: .main) { [weak self] _ in
-            self?.rehomeOntoVisibleScreen()
-            // AppKit can post this before the new arrangement has settled;
-            // a second pass a beat later catches the unsettled case.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-                self?.rehomeOntoVisibleScreen()
-            }
-        }
+        // Displays changing (unplugged, docked, asleep, resolution) are
+        // PlacementMemory's: it calls displaysChanged() below.
+    }
+
+    // Displays changed (external monitor unplugged or asleep, docked,
+    // resolution or arrangement change). position() only runs in show() when
+    // the panel appears from hidden, so in "always visible" mode the frame
+    // keeps coordinates belonging to a screen that no longer exists and the
+    // panel is simply gone — it flickers back during a Mission Control
+    // transition and vanishes again. Take the spot the user gave it in this
+    // arrangement, if there is one, then re-run position() to clamp it onto a
+    // live screen.
+    func displaysChanged() {
+        if let s = memory.spot() { userOrigin = s.origin }
+        rehomeOntoVisibleScreen()
     }
 
     /// Once after launch, when the menu-bar icon has its real place.
@@ -4550,17 +4492,16 @@ final class MiniHUDController: ObservableObject {
     }
 
     private func windowMoved() {
-        guard !programmaticMove, let p = panel, isVisible else { return }
+        // a move while displays come and go is AppKit's, not the user's: it
+        // used to overwrite the spot on the external display with one on the
+        // built-in, for good (Adam, 11/28)
+        guard !programmaticMove, !PlacementMemory.settling, let p = panel, isVisible else { return }
         let o = p.frame.origin
         userOrigin = o
         UserDefaults.standard.set(NSStringFromPoint(o), forKey: "hudUserOrigin")
+        memory.remember(NSRect(origin: o, size: .zero))
     }
 
-    // the glow's own shape is the edge; without it the window shadow is
-    func glowChanged() {
-        panel?.hasShadow = EdgeGlow.level == 0
-        panel?.invalidateShadow()
-    }
 
     /// The card's frame on screen (the panel minus its 18pt bloom margin), so
     /// the full deck can grow out of it.
@@ -4592,6 +4533,7 @@ final class MiniHUDController: ObservableObject {
         let o = PopOutController.origin(topCentre: NSPoint(x: p.x, y: p.y + 18), size: size, near: near)
         userOrigin = o
         if demoScene == nil { UserDefaults.standard.set(NSStringFromPoint(o), forKey: "hudUserOrigin") }
+        memory.remember(NSRect(origin: o, size: .zero))
         if isVisible {
             programmaticMove = true
             pn.setFrameOrigin(o)
@@ -5534,18 +5476,23 @@ struct ClaudeDetails: View {
                     Text(n).font(.system(size: 10)).foregroundStyle(theme.secondary)
                 }
             }
-            HStack(spacing: 8) {
+            // a heading above, like Usage and Status: beside the line, the
+            // label and the version both wrapped in the mini player (11/29)
+            VStack(alignment: .leading, spacing: 4) {
                 sectionLabel("Claude Code")
-                Text(watch.updateOut
-                     ? "\(watch.installed ?? "?") installed, \(watch.latest ?? "?") out"
-                     : watch.justUpdated ? "\(watch.installed ?? "?"), just arrived"
-                     : "\(watch.installed ?? watch.latest ?? "?"), the newest")
-                    .font(.system(size: 11).monospacedDigit())
-                    .foregroundStyle(theme.text)
-                Spacer()
-                Link("What's new", destination: ClaudeWatch.changelogPage)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.accent)
+                HStack(spacing: 8) {
+                    Text(watch.updateOut
+                         ? "\(watch.installed ?? "?") installed, \(watch.latest ?? "?") out"
+                         : watch.justUpdated ? "\(watch.installed ?? "?"), just arrived"
+                         : "\(watch.installed ?? watch.latest ?? "?"), the newest")
+                        .font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    Link("What's new", destination: ClaudeWatch.changelogPage)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.accent)
+                }
             }
             HStack {
                 Text(watch.checkedAt.map { "Checked \($0.formatted(date: .omitted, time: .shortened)), every 5 minutes" } ?? "Checking…")
@@ -5574,14 +5521,13 @@ struct ClaudeDetails: View {
 struct ClaudeStrip: View {
     @ObservedObject private var watch = ClaudeWatch.shared
     let theme: Theme
-    let glass: Bool
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let pal = ChinPalette.of(scheme)
-        let ink = glass ? AnyShapeStyle(.primary) : AnyShapeStyle(theme.text)
-        let faint = glass ? AnyShapeStyle(.secondary) : AnyShapeStyle(theme.secondary)
-        let track = glass ? Color.primary.opacity(0.14) : theme.track
+        let ink = AnyShapeStyle(theme.text)
+        let faint = AnyShapeStyle(theme.secondary)
+        let track = theme.track
         HStack(spacing: 0) {
             HStack(alignment: .bottom, spacing: 3) {
                 ForEach(watch.limits) { l in
@@ -5688,28 +5634,6 @@ enum SpeechEngine: String, CaseIterable, Identifiable {
         case .say: return "System voice"
         }
     }
-}
-
-// Mini-HUD surface: three looks, all selectable (Adam, 2026-08-25). Both glass
-// variants need macOS 26; below that only Classic exists and the picker says so.
-enum HUDStyle: String, CaseIterable, Identifiable {
-    // Classic is the opaque card. Glassy is Apple's .regular glass, which
-    // shifts tint and dynamic range to stay legible over anything. Glassier is
-    // .clear, permanently more transparent with no adaptive behavior, so it
-    // carries the dimming layer Apple's guidance says clear requires.
-    case classic, glassy, glassier
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .classic:  return "Classic"
-        case .glassy:   return "Glassy"
-        case .glassier: return "Glassier"
-        }
-    }
-    var isGlass: Bool { self != .classic }
-    // Liquid Glass only exists on macOS 26+; below that we always render Classic.
-    static var glassAvailable: Bool { if #available(macOS 26, *) { true } else { false } }
-    static var defaultStyle: HUDStyle { glassAvailable ? .glassy : .classic }
 }
 
 // When the mini player comes up ON ITS OWN: with each reply (fades after,
@@ -5835,32 +5759,6 @@ final class SettingsStore: ObservableObject {
     // sessions in a row and no way to tell which is talking). Flag file read
     // by the hook at render time, so it applies from the next reply on.
     @Published var nameFirst: Bool = false          { didSet { guard !loading else { return }; setFlag("speak-name-first", present: nameFirst) } }
-    // `claude -p` and Agent SDK runs are silent unless this is on (the hook
-    // reads ~/.claude/speak-headless). For an app that drives `claude -p` as
-    // its chat window; scripts and scheduled jobs should stay quiet.
-    @Published var readHeadless: Bool = false       { didSet { guard !loading else { return }; setFlag("speak-headless", present: readHeadless) } }
-    // Changing this repaints the whole app: Theme.accent reads the cached
-    // value, and every view that observes SettingsStore redraws. The menu-bar
-    // icon is AppKit and redraws through the notification below.
-    @Published var accentTone: Double = Theme.accentTone {
-        didSet {
-            guard !loading else { return }
-            Theme.accentTone = accentTone
-            UserDefaults.standard.set(accentTone, forKey: "accentTone")
-            NotificationCenter.default.post(name: .speakyAccentChanged, object: nil)
-        }
-    }
-    // 0 off, 1 soft, 2 strong (EdgeGlow). Both players redraw at once.
-    @Published var edgeGlow: Int = EdgeGlow.level {
-        didSet {
-            guard !loading, edgeGlow != oldValue else { return }
-            if demoScene == nil { UserDefaults.standard.set(edgeGlow, forKey: "edgeGlow") }
-            EdgeGlow.chosen = edgeGlow
-            MiniHUDController.shared.glowChanged()
-            PopOutController.shared.glowChanged()
-        }
-    }
-    @Published var hudStyle: HUDStyle = .glassy { didSet { guard !loading else { return }; UserDefaults.standard.set(hudStyle.rawValue, forKey: "hudStyle") } }
     @Published var hudVisibility: HUDVisibility = .whileSpeaking { didSet { guard !loading, demoScene == nil else { return }; UserDefaults.standard.set(hudVisibility.rawValue, forKey: "hudVisibility") } }
     // Claude usage, status and version along the bottom of the deck. Off by
     // default: it reads the user's Claude Code sign-in (see ClaudeWatch).
@@ -5907,26 +5805,15 @@ final class SettingsStore: ObservableObject {
             let v = SettingsStore.loadSayVoices()
             DispatchQueue.main.async { self?.sayVoices = v }
         }
-        // These three are loads, not choices: guard them like reload() does.
+        // These are loads, not choices: guard them like reload() does.
         // Unguarded, each didSet persisted the fallback default to disk on
-        // first launch (freezing e.g. hudStyle's OS-dependent default as if
-        // the user picked it) and let a demo instance, which shares the real
+        // first launch and let a demo instance, which shares the real
         // defaults domain, write into the live app's settings.
         loading = true
-        accentTone = Theme.accentTone
-        // migrate the pre-2026-08-25 two-value setting rather than silently
-        // resetting anyone who had deliberately chosen the solid card
-        let storedHUD = UserDefaults.standard.string(forKey: "hudStyle") ?? ""
-        hudStyle = HUDStyle(rawValue: storedHUD)
-            ?? (storedHUD == "frosted" ? .classic
-                : storedHUD == "liquidGlass" ? .glassy : HUDStyle.defaultStyle)
         hudVisibility = UserDefaults.standard.string(forKey: "hudVisibility").flatMap(HUDVisibility.init) ?? .whileSpeaking
         claudeChin = UserDefaults.standard.bool(forKey: "claudeChin")
         pauseForMic = UserDefaults.standard.object(forKey: "pauseForMic") as? Bool ?? true
         loading = false
-        // screenshots need the opaque surface: glass bakes whatever desktop was
-        // behind it into the capture (didSet is inert while loading, no persist)
-        if demoScene != nil { loading = true; hudStyle = .classic; loading = false }
         reload()
     }
 
@@ -5939,7 +5826,6 @@ final class SettingsStore: ObservableObject {
         sayRate = read("speak-rate")
         speakWhen = SpeakWhen(rawValue: read("speak-when")) ?? .end
         nameFirst = FileManager.default.fileExists(atPath: path("speak-name-first"))
-        readHeadless = FileManager.default.fileExists(atPath: path("speak-headless"))
         loading = false
     }
 
@@ -6440,58 +6326,18 @@ struct SettingsView: View {
                 Toggle("Pause while you dictate", isOn: $settings.pauseForMic)
                     .help("A reply pauses while another app has the microphone on (MacWhisper, Apple dictation, a call), and carries on when it goes off.")
                     .accessibilityHint("A reply pauses while another app has the microphone on, and carries on when it goes off.")
-                Toggle("Read scripted runs too (claude -p)", isOn: $settings.readHeadless)
-                    .help("Off: runs started by scripts, scheduled jobs or apps with claude -p or the Agent SDK stay silent. Turn on if an app you chat in runs Claude that way.")
-                    .accessibilityHint("Off keeps claude -p and Agent SDK runs silent. Turn on if an app you chat in runs Claude that way.")
             }
-            // Speed, Volume and Mute used to have a Playback section here.
-            // They are all on the deck's own panel, a click away, so a second
-            // copy in Settings was duplication rather than convenience
-            // (Adam, 2026-08-24). Settings now holds only what the panel
-            // cannot express.
-            Section("Appearance") {
-                Picker("Mini player", selection: $settings.hudStyle) {
-                    ForEach(HUDStyle.allCases) { Text($0.label).tag($0) }
-                }
-                .disabled(!HUDStyle.glassAvailable)
-                // No explainer here: the mini player is on screen while
-                // Settings is open, so picking a style shows you the style.
-                if !HUDStyle.glassAvailable {
-                    Text("Glassy and Glassier need macOS 26 or later.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                // Hue only: saturation and brightness are fixed, so every
-                // choice keeps the app's muted register rather than going
-                // fluorescent. The swatch is the live colour; Reset returns
-                // the terracotta this shipped with.
-                LabeledContent("Accent colour") {
-                    HStack(spacing: 8) {
-                        Circle()
-                            .fill(Theme.accent)
-                            .overlay(Circle().strokeBorder(.black.opacity(0.12)))
-                            .frame(width: 16, height: 16)
-                        Slider(value: $settings.accentTone, in: 0...1)
-                            .accessibilityLabel("Accent colour hue")
-                        Button("Reset") { settings.accentTone = Theme.defaultAccentTone }
-                            .disabled(abs(settings.accentTone - Theme.defaultAccentTone) < 0.001)
-                            .accessibilityLabel("Reset accent colour to the default")
-                    }
-                }
-                Picker("Glow", selection: $settings.edgeGlow) {
-                    Text("Off").tag(0)
-                    Text("Soft").tag(1)
-                    Text("Strong").tag(2)
-                }
-                .help("The soft light around the player, in your accent colour.")
+            // Settings holds only what the players cannot express: speed,
+            // volume and mute are on the players themselves (Adam, 2026-08-24).
+            // The look has no settings at all: one opaque card, one accent, no
+            // glow (Adam, 2026-11-29: "every additional little option and
+            // control is just messy and gross").
+            Section("Player") {
                 Picker("Mini player comes up", selection: $settings.hudVisibility) {
                     ForEach(HUDVisibility.allCases) { Text($0.label).tag($0) }
                 }
-            }
-            Section("Claude") {
-                Toggle("Show Claude usage, status and version in the deck", isOn: $settings.claudeChin)
-                Text("Three dials for your plan usage, three dots for status.claude.com, and your Claude Code version, along the bottom of the deck. It uses your Claude Code sign-in to ask Anthropic for your usage, every 5 minutes.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Toggle("Show Claude usage and status", isOn: $settings.claudeChin)
+                    .help("Your plan usage, status.claude.com and your Claude Code version along the bottom of the players. It uses your Claude Code sign-in to ask Anthropic for your usage every 5 minutes.")
             }
             // Version, updating and reporting a problem all live here: the
             // status-item menu used to carry them and grew too tall to fit on
@@ -6540,30 +6386,6 @@ struct SettingsView: View {
                         .font(.caption).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                // the whole loop explained, from the copy of GUIDE.md this
-                // build carries (Adam, 2026-10-04)
-                LabeledContent {
-                    Button("Open the guide") { GuideWindowController.open() }
-                } label: {
-                    Text("How it works")
-                }
-                LabeledContent {
-                    Button("Open the tour") {
-                        NSWorkspace.shared.open(URL(string: "https://speakyspeak.com/howto")!)
-                    }
-                } label: {
-                    Text("How to use it")
-                }
-                // Release notes one click away (Adam, 2026-09-03): the in-app
-                // update is silent about what changed, so a user who just
-                // updated had no way to learn what 1.2.8 gave them.
-                LabeledContent {
-                    Button("Release notes") {
-                        NSWorkspace.shared.open(URL(string: Updater.repoPage + "/blob/main/CHANGELOG.md")!)
-                    }
-                } label: {
-                    Text("What's new")
-                }
                 if let v = updater.availableVersion {
                     // The update runs for ~a minute; every state is visible
                     // here (2026-08-18: a silent updater cost a real user a
@@ -6604,33 +6426,33 @@ struct SettingsView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            }
-            // Its own section at the bottom (Adam, 2026-08-25), with the two
-            // buttons side by side across the width and one caption covering
-            // both: the choice is who writes it, not which button does what.
-            Section("Report an issue") {
-                Text(promptCopied
-                     ? "Copied. Paste it into Claude Code."
-                     : "Write it yourself, or get a prompt to paste to your Claude so it writes the report for you.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 10) {
-                    Button("Email draft") { Feedback.openMailReport() }
-                        .frame(maxWidth: .infinity)
-                        .help("Opens a draft to \(Feedback.address) with version, engine, and a log entry")
-                        .accessibilityLabel("Write the report yourself in an email draft")
-                    Button("Claude draft") {
-                        Feedback.copyClaudePrompt()
-                        promptCopied = true
-                        AccessibilityNotification.Announcement("Prompt copied. Paste it into Claude Code.").post()
-                        // Self-clearing: the Settings window is reused for the
-                        // app's whole life, so onAppear can't be relied on to
-                        // reset this the next time it opens.
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { promptCopied = false }
+                // The guide (GUIDE.md, carried by this build) links the visual
+                // tour; the release notes answer "what did that update change?"
+                LabeledContent("Help") {
+                    HStack(spacing: 8) {
+                        Button("Guide") { GuideWindowController.open() }
+                        Button("What's new") {
+                            NSWorkspace.shared.open(URL(string: Updater.repoPage + "/blob/main/CHANGELOG.md")!)
+                        }
                     }
-                    .frame(maxWidth: .infinity)
-                    .help("Copies a prompt for your Claude Code to gather the logs and write the report")
-                    .accessibilityLabel("Copy a prompt for Claude to write the report")
+                }
+                // Who writes it is the choice: you, in an email draft, or your
+                // own Claude Code, from a prompt this copies.
+                LabeledContent("Report an issue") {
+                    HStack(spacing: 8) {
+                        Button("Email") { Feedback.openMailReport() }
+                            .help("Opens a draft to \(Feedback.address) with version, engine, and a log entry")
+                            .accessibilityLabel("Write the report yourself in an email draft")
+                        Button(promptCopied ? "Copied" : "Ask Claude") {
+                            Feedback.copyClaudePrompt()
+                            promptCopied = true
+                            AccessibilityNotification.Announcement("Prompt copied. Paste it into Claude Code.").post()
+                            // self-clearing: the Settings window is reused for the app's whole life
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { promptCopied = false }
+                        }
+                        .help("Copies a prompt to paste into Claude Code: it gathers the logs and writes the report")
+                        .accessibilityLabel("Copy a prompt for Claude to write the report")
+                    }
                 }
             }
         }
@@ -7136,108 +6958,6 @@ struct MorphCard: View {
 // player. (A pin to make it an ordinary window was tried on 11/22 and dropped
 // the same day: the change was invisible from inside the window, so the pin
 // looked like it did nothing.)
-// MARK: - Edge glow (an experiment, Adam 11/22: "experiment with a little bit
-// of glowing outline, emanating off the perimeter of the full size and mini
-// size windows"). A blurred accent stroke on the outline, half of it hidden
-// under the player, so a soft halo leaks out past the edge. Level 0 off, 1
-// soft, 2 strong (the default: Adam picked C from the A/B/C sheet, 11/22);
-// Settings ▸ Appearance ▸ Glow, pref "edgeGlow"; SPEAKYSPEAK_DEMO_GLOW in demos.
-struct EdgeGlow: View {
-    static var chosen: Int?   // picked in Settings since launch
-    static var level: Int {
-        if let chosen { return chosen }
-        if demoScene != nil, let v = ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_GLOW"] { return Int(v) ?? 0 }
-        // Adam picked C, strong (11/22); Settings can turn it down or off
-        return UserDefaults.standard.object(forKey: "edgeGlow") as? Int ?? 2
-    }
-    let level: Int
-    let cornerRadius: CGFloat
-    var scale: CGFloat = 1   // the full deck is bigger and sits on a system shadow: more halo
-    var body: some View {
-        if level > 0 {
-            let strong = level >= 2
-            ZStack {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Theme.accent.opacity(strong ? 0.9 : 0.6), lineWidth: (strong ? 5 : 4) * scale)
-                    // kept inside the mini player's 18pt margin, or the
-                    // panel's edge cuts the halo off square
-                    .blur(radius: (strong ? 8 : 6) * scale)
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Theme.accent.opacity(strong ? 0.5 : 0.3), lineWidth: 1)
-                    .blur(radius: 1)
-            }
-            .allowsHitTesting(false)
-        }
-    }
-}
-
-// The full deck is a real window, which can't draw past its own edge, so its
-// glow is a click-through child window just behind it, a margin bigger all
-// round, that moves and resizes with it.
-//
-// It must never be kept on screen by AppKit: with the deck pushed up under
-// the menu bar, the glow's top margin would cross it, AppKit moved the whole
-// glow down 40pt to fit, and it hung below the chin (Adam's screenshot, 11/22;
-// the live windows read deck y -1698, glow y -1698 instead of -1738).
-private final class GlowPanel: NSPanel {
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-}
-
-final class WindowGlow {
-    private var panel: GlowPanel?
-    private static let pad: CGFloat = 40
-    private static let radius: CGFloat = 16   // a titled window's corner on macOS 26 and later
-
-    func attach(to w: NSWindow) {
-        guard EdgeGlow.level > 0 else { detach(); return }
-        if panel == nil {
-            let p = GlowPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                              backing: .buffered, defer: false)
-            p.isOpaque = false
-            p.backgroundColor = .clear
-            p.hasShadow = false
-            p.ignoresMouseEvents = true
-            p.setAccessibilityElement(false)   // decoration: VoiceOver shouldn't list it as a window
-            p.setAccessibilityHidden(true)
-            p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
-            let h = NSHostingView(rootView: EdgeGlow(level: EdgeGlow.level, cornerRadius: Self.radius, scale: 1.8)
-                                    .padding(Self.pad))
-            h.sizingOptions = []
-            p.contentView = h
-            panel = p
-        }
-        guard let p = panel else { return }
-        // The glow is the edge, as on the mini player: the window's own
-        // shadow, heavier at the bottom, darkened the halo along the chin so
-        // it seemed to hang low there (Adam, 11/22: "the glow extends a
-        // little bit too low at the chin").
-        w.hasShadow = false
-        follow(w)
-        if p.parent !== w { p.parent?.removeChildWindow(p); w.addChildWindow(p, ordered: .below) }
-        p.orderFront(nil)
-        w.order(.above, relativeTo: p.windowNumber)
-    }
-
-    func follow(_ w: NSWindow) {
-        panel?.setFrame(w.frame.insetBy(dx: -Self.pad, dy: -Self.pad), display: true)
-        panel?.alphaValue = w.alphaValue
-    }
-
-    /// The setting changed: draw it again at the new strength, or not at all.
-    func reset(on w: NSWindow?) {
-        detach()
-        panel = nil   // its view was made for the old strength
-        if let w, w.isVisible { attach(to: w) }
-    }
-
-    func detach() {
-        guard let p = panel else { return }
-        p.parent?.hasShadow = true
-        p.parent?.removeChildWindow(p)
-        p.orderOut(nil)
-    }
-}
-
 final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     static let shared = PopOutController()
 
@@ -7260,6 +6980,33 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     // and its header slid under the traffic lights (Adam's screenshot, 11/22:
     // the saved frame had gone from 660 to 320 points tall).
     private var drawerAdded: CGFloat = 0
+
+    // Where the user put the deck and how big, per arrangement of displays
+    // (PlacementMemory; Adam, 11/28). Kept with the drawer folded. AppKit's
+    // own frame autosave stays for a relaunch, but it also saved the forced
+    // move off a sleeping display, so it can't be the memory.
+    private let memory = PlacementMemory(key: "deckSpots")
+
+    private func folded(_ f: NSRect) -> NSRect {
+        NSRect(x: f.minX, y: f.minY + drawerAdded, width: f.width, height: f.height - drawerAdded)
+    }
+
+    /// The user just moved or resized the deck (or it opened where they asked).
+    func userPlaced() {
+        guard let w = window, w.isVisible else { return }
+        memory.remember(folded(w.frame))
+    }
+
+    /// Displays changed: back to where the user put it in this arrangement.
+    func displaysChanged() {
+        guard let w = window, w.isVisible, var f = memory.spot() else { return }
+        f.size.height += drawerAdded
+        f.origin.y -= drawerAdded
+        let target = fitted(f, in: w)
+        guard target != w.frame else { return }
+        dlog("displays: deck back to \(NSStringFromRect(target)) from \(NSStringFromRect(w.frame))")
+        w.setFrame(target, display: true)
+    }
 
     private var generation = 0   // bumped by every open and close: a late grow step must not undo a close
     private static let openKey = "popOutOpen"
@@ -7340,6 +7087,11 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         if window == nil { placed = build() }
         guard let w = window else { return }
         let wasOpen = w.isVisible
+        // the size the user gave it in this arrangement, not whatever AppKit
+        // squeezed it to while a display was away
+        if !wasOpen, let s = memory.spot() {
+            w.setFrame(NSRect(x: w.frame.minX, y: w.frame.maxY - s.height, width: s.width, height: s.height), display: false)
+        }
         // Grow in place (Adam, 11/22: "make it do it in the same spot, not jump
         // to its old spot"), anchored on the size button (Adam, 11/22 later:
         // "whenever it grows or shrinks, it could let that icon be the anchor
@@ -7364,8 +7116,8 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         } else {
             w.alphaValue = 1
             if quietly { w.orderFrontRegardless() } else { w.makeKeyAndOrderFront(nil) }
-            glow.attach(to: w)
         }
+        if !wasOpen { memory.remember(folded(w.frame)) }   // opened where it was asked to
         if demoScene == nil { UserDefaults.standard.set(true, forKey: Self.openKey) }
         PlayerVisibility.lastWasFull = true
         ClaudeWatch.shared.refreshIfStale()
@@ -7397,7 +7149,6 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     func fadeAndClose() {
         guard let w = window, w.isVisible else { return }
         generation += 1
-        glow.detach()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.15
             w.animator().alphaValue = 0
@@ -7461,8 +7212,8 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     // full-size player"). A plain card the colour of the deck starts on the
     // mini player's card and grows to the window's frame while the mini player
     // fades out under it; then the real window fades in on top and the card
-    // goes. The card is drawn, not a snapshot: the glass mini player can't be
-    // captured from inside the app, and laying the real deck out at every
+    // goes. The card is drawn, not a snapshot: a panel can't be
+    // captured cheaply from inside the app, and laying the real deck out at every
     // in-between size would squash it below its 340pt minimum. Reduce Motion
     // skips it (open() shows the window directly).
     private var morph: NSPanel?
@@ -7529,7 +7280,6 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard let self, self.generation == gen, w.isVisible else { p.alphaValue = 0; return }
             w.alphaValue = 1
-            self.glow.attach(to: w)
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.16
                 p.animator().alphaValue = 0
@@ -7565,7 +7315,6 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
 
     private func shrinkThenClose(_ w: NSWindow, to target: NSRect) {
         generation += 1
-        glow.detach()
         let pad = Self.morphPad
         let p = makeMorph(at: w.frame)
         // the card covers the window first, so the window can go without a flash
@@ -7590,7 +7339,9 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
                 self.closingForReal = false
                 w.alphaValue = 1
                 self.onChange()   // the mini player comes up, above the card
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
+                // weak here too: a nested [weak self] alone is not enough once
+                // the guard above has made self strong in this scope
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
                     NSAnimationContext.runAnimationGroup({ ctx in
                         ctx.duration = 0.12
                         p.animator().alphaValue = 0
@@ -7603,13 +7354,10 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         })
     }
 
-    let glow = WindowGlow()
-    func windowDidMove(_ notification: Notification) { if let w = window { glow.follow(w) } }
-    func windowDidResize(_ notification: Notification) { if let w = window { glow.follow(w) } }
+    func windowDidEndLiveResize(_ notification: Notification) { userPlaced() }
 
     func windowWillClose(_ notification: Notification) {
         generation += 1
-        glow.detach()
         // close with the drawer folded, so the window comes back at its own size
         if drawerOpen { drawerOpen = false }   // didSet folds it, by what it added
         if demoScene == nil { UserDefaults.standard.set(false, forKey: Self.openKey) }
@@ -7617,8 +7365,6 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         // isVisible is still true inside willClose; ask once it has gone
         DispatchQueue.main.async { [weak self] in self?.onChange() }
     }
-
-    func glowChanged() { glow.reset(on: window) }
 
     /// Open at launch if it was open when the app last quit.
     func restoreIfWasOpen() {
@@ -7693,10 +7439,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             dlog("opened after a quit: replies speak again")
         }
 
-        NotificationCenter.default.addObserver(
-            forName: .speakyAccentChanged, object: nil, queue: .main) { [weak self] _ in
-            self?.refreshStatus()
-        }
         NotificationCenter.default.addObserver(
             forName: .speakyHUDPreview, object: nil, queue: .main) { [weak self] _ in
             self?.updateHUD()
@@ -7829,6 +7571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PopOutController.shared.restoreIfWasOpen()
         }
         updateHUD()
+        PlacementMemory.startWatching()   // a display that sleeps and wakes gets its players back
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MiniHUDController.shared.settle() }
 
         if demoScene != nil, let m = ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_MODE"].flatMap(HUDVisibility.init) {
@@ -7847,7 +7590,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .split(separator: "x").compactMap { Double($0) }
                 if wh.count == 2, let w = po.window {
                     w.setContentSize(NSSize(width: wh[0], height: wh[1]))
-                    po.glow.follow(w)
                 }
             }
         }
@@ -7860,33 +7602,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 NotificationCenter.default.post(name: .speakyPopOut,
                                                 object: MiniHUDController.shared.frameValue)
-            }
-        }
-        if demoScene == "glow" {   // the full deck at its narrowest, for the glow and title stills
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
-                let po = PopOutController.shared
-                po.open()
-                if let w = po.window {
-                    w.setContentSize(NSSize(width: 340, height: 520))
-                    w.setFrameOrigin(NSPoint(x: 730, y: 300))   // the built-in display, for the stills
-                    po.glow.follow(w)
-                }
-                // SPEAKYSPEAK_DEMO_DRAWER=1: open and close the drawer, then the glow must still fit
-                // SPEAKYSPEAK_DEMO_TOP=1: the deck right under the menu bar, where the glow got pushed down
-                if ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_TOP"] == "1", let w = po.window,
-                   let vf = w.screen?.visibleFrame {
-                    w.setFrameOrigin(NSPoint(x: 730, y: vf.maxY - w.frame.height))
-                }
-                if ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_DRAWER"] == "1" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { po.drawerHeight = 150; po.drawerOpen = true }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { po.drawerOpen = false }
-                }
-            }
-        }
-        if demoScene == "glowset" {   // Settings ▸ Glow: off at 3 s, soft at 6 s, strong at 9 s
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { PopOutController.shared.open() }
-            for (t, v) in [(3.0, 0), (6.0, 1), (9.0, 2)] {
-                DispatchQueue.main.asyncAfter(deadline: .now() + t) { SettingsStore.shared.edgeGlow = v }
             }
         }
         if demoScene == "sizes" {   // expand and collapse twice: the size button should never move
@@ -8150,7 +7865,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // size player".)
     @objc private func statusClicked(_ sender: NSStatusBarButton) {
         let e = NSApp.currentEvent
-        let mini = MiniHUDController.shared
         if e?.type == .rightMouseUp || e?.modifierFlags.contains(.control) == true {
             showMenu(sender)
         } else {
@@ -8327,7 +8041,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         button.alphaValue = 1.0
         drawnAppearance = button.effectiveAppearance.name
-        syncFlagBlink()
 
         var parts: [String] = []
         var tip = stateTooltip(deck, queued: deck.items.filter {
@@ -8383,41 +8096,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // inside the button's own effective appearance and NSColor.labelColor
     // resolves to whatever the menu bar actually is. AppleInterfaceThemeChanged
     // re-renders it (see start()).
-    // The Claude dot: blue when a Claude Code release is out, red when a
-    // watched service is down. It blinks until the chin is hovered, then holds
-    // steady until the cause clears. Drawn inside the mark's own bounds, like
-    // the count, so the item never changes width.
-    private var flagTimer: Timer?
-    private var flagLit = true
-    private var flagColor: NSColor? {
-        switch ClaudeWatch.shared.flag {
-        case .trouble?: return NSColor(calibratedRed: 0.82, green: 0.26, blue: 0.19, alpha: 1)
-        case .update?:  return NSColor(calibratedRed: 0.20, green: 0.46, blue: 0.82, alpha: 1)
-        case nil:       return nil
-        }
-    }
-    private func syncFlagBlink() {
-        let want = ClaudeWatch.shared.attention && ClaudeWatch.shared.flag != nil
-        if want, flagTimer == nil {
-            let t = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
-                guard let self else { return }
-                self.flagLit.toggle()
-                // while speaking, the pulse redraws the icon and picks this up
-                if !Deck.shared.isPlaying, let button = self.statusItem?.button {
-                    let (queued, silenced, speaking) = self.iconState()
-                    button.image = self.statusImage(waiting: queued > 0 && !speaking, silenced: silenced && !speaking,
-                                                    speaking: speaking, on: button)
-                }
-            }
-            RunLoop.main.add(t, forMode: .common)
-            flagTimer = t
-        } else if !want, let t = flagTimer {
-            t.invalidate()
-            flagTimer = nil
-            flagLit = true
-        }
-    }
-
+    // No Claude dot on the icon any more (Adam, 2026-11-29, option A): a red
+    // dot sat there for two days over a Microsoft 365 add-in incident. Claude's
+    // status and new versions stay in the players' Claude strip and the tooltip.
     private func statusImage(waiting: Bool, silenced: Bool, speaking: Bool,
                              bars: [CGFloat] = [], on button: NSStatusBarButton) -> NSImage {
         let base = syGlyph
@@ -8475,15 +8156,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let dot = NSRect(x: size.width - d - 0.2, y: size.height - d - size.height * 0.11,
                                  width: d, height: d)
                 cutThenFill(NSBezierPath(ovalIn: dot), channel: 1.3, stroke: nil, color: Theme.accentNS)
-            }
-            if let c = flagColor {
-                let d: CGFloat = 5.5
-                let dot = NSRect(x: size.width - d, y: 0, width: d, height: d)
-                NSGraphicsContext.current?.compositingOperation = .clear
-                NSBezierPath(ovalIn: dot.insetBy(dx: -1.2, dy: -1.2)).fill()
-                NSGraphicsContext.current?.compositingOperation = .sourceOver
-                c.withAlphaComponent(flagLit ? 1 : 0.25).setFill()
-                NSBezierPath(ovalIn: dot).fill()
             }
         }
         img.unlockFocus()

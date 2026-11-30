@@ -28,7 +28,7 @@ The whole trip, from Claude finishing a reply to you hearing it:
 
 A few things sit around that loop:
 
-- **The Claude strip** (optional, Settings ▸ Claude). Along the bottom of the deck and the mini player: three dials for your plan usage, three dots for status.claude.com, and your Claude Code version. It asks Anthropic for your usage with your own Claude Code sign-in, every 5 minutes. Click anywhere on it to open a drawer below with the details: when each limit resets, each service's status, and a link to what's new. A blue NEW badge means Claude Code just updated itself, or a newer one is out than the one you have; a blue dot on the menu-bar icon means the same, a red one means a Claude service has trouble. The circular arrow checks everything again right away, reading the newest Claude Code version straight from GitHub. If your Claude Code is on the stable channel (`autoUpdatesChannel` in its settings), "newer" means npm's stable version instead, so it only tells you about a version you can install.
+- **The Claude strip** (optional, Settings ▸ Player ▸ Show Claude usage and status). Along the bottom of the deck and the mini player: three dials for your plan usage, three dots for status.claude.com, and your Claude Code version. It asks Anthropic for your usage with your own Claude Code sign-in, every 5 minutes. Click anywhere on it to open a drawer below with the details: when each limit resets, each service's status, and a link to what's new. A blue NEW badge means Claude Code just updated itself, or a newer one is out than the one you have. The circular arrow checks everything again right away, reading the newest Claude Code version straight from GitHub. If your Claude Code is on the stable channel (`autoUpdatesChannel` in its settings), "newer" means npm's stable version instead, so it only tells you about a version you can install.
 - **Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, an ↑ appears next to the menu-bar icon and Settings ▸ About has an Update button. It pulls the new version into the folder you installed from, rebuilds and relaunches in about a minute, and keeps any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). A reply you paused stays paused through the relaunch, at the same spot, so an update never starts talking by itself.
 - **Two Macs, one pair of AirPods.** Put the other Mac's Tailscale address in `~/.claude/speak-peer` on each. Before one starts a reply by itself, it asks the other whether it is speaking and waits its turn; if both want to start at the same moment, one goes first. This needs Tailscale running on both Macs: if one can't reach the other, each speaks as if it were alone.
 
@@ -125,39 +125,27 @@ Open Settings from the gear on the full deck's "Up next" line, or right-click th
 | **Rate** | Words per minute, for macOS voices only. Kokoro speed is the playback speed selector instead. |
 | **Say the session name first** | Every reply opens with its session name, so several sessions speaking in a row are easy to tell apart. |
 | **Pause while you dictate** | On by default. A reply pauses while another app has the microphone on and carries on when it goes off; a reply you paused yourself stays paused. [Details above](#when-you-talk). |
-| **Read scripted runs too (claude -p)** | Off by default: runs started with `claude -p` (scripts, scheduled jobs) or by programs built on the Agent SDK are not read aloud. Turn it on if the app you chat in runs Claude that way. The terminal, the desktop app, VS Code and Cursor are always read. |
 
 ### Playback
 
 Speed, volume and mute live on the full deck itself, not in Settings: the speaker icon mutes, the slider sets volume, and the pill next to it cycles speed from 0.8× to 2×. Every reply is loudness-normalized before it plays, so 100% is normal speech level and replies match each other. All three persist across restarts.
 
-### Appearance
+### Player
 
 | Setting | What it does |
 | --- | --- |
-| **Mini player** | **Classic**, **Glassy** (the default), or **Glassier**. Classic is a solid card that reads the same on any wallpaper. Glassy is translucent and adapts itself to what is behind it. Glassier is more transparent still. Both glass looks need macOS 26. |
-| **Accent colour** | The orange used throughout the app. Most of the slider sweeps through colours at a fixed saturation and brightness, so any choice keeps the same muted feel; the last stretch leaves colour behind and runs white to grey to black. Reset returns the original terracotta. |
-| **Glow** | The soft light around the player, in your accent colour: **Off**, **Soft** or **Strong** (the default). |
 | **Mini player comes up** | When the mini player appears on its own. **With each reply** appears with a reply and fades after. **Always** keeps it on screen. **Only when I open it** never pops it up: open it from the menu-bar icon. A mini player you open yourself stays until you put it away, in every mode. Drag it anywhere and it stays there. The same choice is in the right-click menu of the mini player, the full deck and the menu-bar icon. |
+| **Show Claude usage and status** | Off by default. Turns on the Claude strip: usage dials, status dots and your Claude Code version along the bottom of the deck and the mini player. It uses your Claude Code sign-in to ask Anthropic for your usage. See [How SpeakySpeak works](#how-speakyspeak-works). |
 
-### Claude
-
-| Setting | What it does |
-| --- | --- |
-| **Show Claude usage, status and version in the deck** | Off by default. Turns on the Claude strip: usage dials, status dots and your Claude Code version along the bottom of the deck and the mini player. It uses your Claude Code sign-in to ask Anthropic for your usage. See [How SpeakySpeak works](#how-speakyspeak-works). |
+The players have one look: a solid card in the app's terracotta, light or dark with your Mac.
 
 ### About
 
 | Row | What it does |
 | --- | --- |
 | **Check for updates** | Checks for a new version now (it also checks by itself once a day). When one is out, the row becomes an Update button. |
-| **How it works** | Opens this guide inside the app. |
-| **How to use it** | Opens the five-minute visual tour on speakyspeak.com. |
-| **What's new** | Opens the release notes. |
-
-### Report an issue
-
-Two buttons: **Email draft** opens an email to hi@speakyspeak.com with your version, engine and recent log lines filled in, and **Claude draft** copies a prompt that has your own Claude Code gather the logs and write the report. More in [Feedback](#feedback-how-to-reach-me-and-what-happens-next).
+| **Help** | **Guide** opens this guide inside the app; **What's new** opens the release notes. The five-minute visual tour is at [speakyspeak.com/howto](https://speakyspeak.com/howto). |
+| **Report an issue** | **Email** opens an email to hi@speakyspeak.com with your version, engine and recent log lines filled in; **Ask Claude** copies a prompt that has your own Claude Code gather the logs and write the report. More in [Feedback](#feedback-how-to-reach-me-and-what-happens-next). |
 
 ### Controls on the full deck
 
@@ -206,7 +194,7 @@ The Settings window writes plain files in `~/.claude/`, so shell edits and the G
 | `speak-off` | Exists = nothing is rendered at all. A hard kill from the shell. |
 | `speak-quit` | Exists = the app was quit with its Quit command, so replies stay silent and nothing reopens it. Opening SpeakySpeak yourself deletes it. |
 | `speak-name-first` | Exists = every reply opens with its session name. Settings ▸ Speech ▸ Say the session name first. |
-| `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). Settings ▸ Speech ▸ Read scripted runs too. |
+| `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). No Settings switch: `touch` it if an app you chat in runs Claude that way. |
 | `SPEAKYSPEAK_QUIET=1` (an environment variable, not a file) | Set in a process, the hook exits at once for that Claude Code run only, whatever kind of run it is. Scripted `claude -p` runs are already quiet, so this is for the rare job that starts an ordinary interactive session. |
 | `speak-when` | `end`, `substantial`, or `all`. Absent means `end`. |
 | `speak-min-words` | Word threshold for `substantial` mode. Default 15. |
@@ -237,13 +225,13 @@ Run `scripts/doctor.sh` in the folder you installed from: it checks everything a
 - **A reply paused by itself, or replies wait and nothing plays.** Another app has the microphone on. Hover the Sy to see which one, press play to hear replies anyway, or turn off Settings ▸ Speech ▸ Pause while you dictate. `deck.log` says "microphone on" with the app's name. See [When you talk](#when-you-talk).
 - **You removed the wrong reply.** Press ⌘Z with the full deck in front.
 - **A reply was skipped.** Look for it in `hook.log`. Every spoken reply logs a line.
-- **An app you chat in is never read aloud.** If `hook.log` says "scripted run ... not read aloud", the app runs Claude with `claude -p`. Turn on Settings ▸ Speech ▸ Read scripted runs too.
+- **An app you chat in is never read aloud.** If `hook.log` says "scripted run ... not read aloud", the app runs Claude with `claude -p`. Run `touch ~/.claude/speak-headless` to have those runs read too.
 - **It reads things you don't want.** Set Read replies back to "When Claude finishes."
 - **The voice sounds wrong or slow.** The neural voice may have fallen back to macOS voices. `hook.log` records which engine each reply used. Running `./setup.sh` again in the folder you installed from gets the neural voice back.
 - **You want it gone.** `./uninstall.sh` in that folder shows what it would remove; `./uninstall.sh --yes` removes it and leaves your other hooks alone.
 - **AirPods clicks stop pausing or skipping, and you hear a short reject chime.** Another app (a dictation app, for example) is using the AirPods microphone. While it is, macOS turns a stem click into a mic mute and may show "Cannot Control Mic with AirPods Pro", so the click never reaches SpeakySpeak. Fix: System Settings ▸ Sound, and under Input pick the Mac's own microphone (for example "MacBook Pro Microphone") instead of the AirPods.
 
-Still stuck, or something's just annoying? Email [hi@speakyspeak.com](mailto:hi@speakyspeak.com). Settings ▸ Report an issue has two buttons ("Email draft" and "Claude draft") that write the report for you, including one that hands your own Claude Code the job of gathering the logs.
+Still stuck, or something's just annoying? Email [hi@speakyspeak.com](mailto:hi@speakyspeak.com). Settings ▸ About ▸ Report an issue has two buttons ("Email" and "Ask Claude") that write the report for you, including one that hands your own Claude Code the job of gathering the logs.
 
 ## Feedback: how to reach me and what happens next
 
@@ -252,7 +240,7 @@ I'm Adam, and I made SpeakySpeak. Bugs, ideas, questions, things that just bug y
 **Three ways to reach me:**
 
 - **Email** [hi@speakyspeak.com](mailto:hi@speakyspeak.com). Any address at speakyspeak.com reaches me too.
-- **From the app:** Settings ▸ Report an issue. **Email draft** fills in your version, engine and recent log lines for you; **Claude draft** has your own Claude Code gather the logs and write it.
+- **From the app:** Settings ▸ About ▸ Report an issue. **Email** fills in your version, engine and recent log lines for you; **Ask Claude** has your own Claude Code gather the logs and write it.
 - **On GitHub:** open an issue at [github.com/radam5000/speakyspeak](https://github.com/radam5000/speakyspeak/issues) if you'd rather it be public.
 
 **What happens next:**

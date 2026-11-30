@@ -2,6 +2,20 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 1.2.31 (2026-11-30)
+
+**Simpler and calmer.** The players have one look now: a solid card that reads the same on any wallpaper, light or dark with your Mac. The Glassy and Glassier looks, the accent colour slider, the glow around the players and the white flash on each new reply are gone.
+
+**A shorter Settings window.** Three sections: Speech, Player and About. Report an issue now sits in About as two buttons, Email and Ask Claude. The switch for reading `claude -p` runs left Settings; `touch ~/.claude/speak-headless` still turns it on.
+
+**One dot at most on the menu-bar icon.** The orange dot still means replies are waiting. The Claude status dot is gone; Claude's status and new versions are still in the players' Claude strip and the icon's tooltip.
+
+**Tidier Claude drawer.** The Claude Code line no longer wraps in the mini player.
+
+**Smooth dragging.** Both players now stay right under your pointer while you drag them. They used to jitter.
+
+**Stays where you put it.** When a display goes to sleep and wakes up, the players go back to the spot you chose instead of staying where macOS pushed them.
+
 ## 1.2.30 (2026-11-24)
 
 **One-command install.** `./setup.sh` does the whole thing: it checks your Mac and says what to fix in plain words, installs the voice, builds the app, hooks it into Claude Code, and says hello out loud when it's ready. It asks no questions and needs no Homebrew, and you can run it again any time. Already installed? You don't need to do anything.
