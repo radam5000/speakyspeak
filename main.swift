@@ -83,9 +83,13 @@ extension Color {
     }
 }
 
-struct Theme {
+struct Theme: Equatable {
     let bg, card, cardStroke, text, secondary, track, hover: Color
-    let swirlIntensity: Double
+    // the reply that is playing, lifted off the page, and the read-along page
+    // it runs into: a neutral shade a step off the ground, and its shadow's strength
+    var lifted: Color { isDark ? Color(hex: 0x3A3A3A) : Color(hex: 0xFFFFFF) }
+    var lift: Double { isDark ? 0.45 : 0.13 }
+    private var isDark: Bool { bg == Color(hex: 0x1F1F1F) }
 
     // One accent, the Claude terracotta the app shipped with: #D97757, and
     // #BC5F3D for the deep end of a gradient. The accent slider and its
@@ -95,18 +99,93 @@ struct Theme {
     static let accentDeep = Color(hex: 0xBC5F3D)
     // for AppKit surfaces (the menu-bar icon), which cannot take a SwiftUI Color
     static let accentNS = NSColor(red: 0xD9 / 255.0, green: 0x77 / 255.0, blue: 0x57 / 255.0, alpha: 1)
+    // SPEAKYSPEAK_GLASS_CARD=1: the lifted card with Liquid Glass over it, to compare
+    static let glassCard = ProcessInfo.processInfo.environment["SPEAKYSPEAK_GLASS_CARD"] == "1"
 
+    // Nearly black and white, the accent kept for the light and the controls
+    // (Adam, 12/4, round 3: "maybe take the brown tint out of this whole thing
+    // out a little bit. So it's a little more black and white"). The iPhone's
+    // Palette has the same values.
     static func of(_ scheme: ColorScheme) -> Theme {
         scheme == .dark
-            ? Theme(bg: Color(hex: 0x262624), card: Color(hex: 0x30302E),
-                    cardStroke: Color.white.opacity(0.07), text: Color(hex: 0xECEAE4),
-                    secondary: Color(hex: 0xA09B90), track: Color.white.opacity(0.13),
-                    hover: Color.white.opacity(0.05), swirlIntensity: 0.34)
-            : Theme(bg: Color(hex: 0xFAF9F5), card: Color(hex: 0xF0EEE6),
-                    cardStroke: Color.black.opacity(0.06), text: Color(hex: 0x1F1E1D),
-                    secondary: Color(hex: 0x87827A), track: Color.black.opacity(0.09),
-                    hover: Color.black.opacity(0.04), swirlIntensity: 0.26)
+            ? Theme(bg: Color(hex: 0x1F1F1F), card: Color(hex: 0x2A2A2A),
+                    cardStroke: Color.white.opacity(0.07), text: Color(hex: 0xEDEDEB),
+                    secondary: Color(hex: 0x9B9B99), track: Color.white.opacity(0.13),
+                    hover: Color.white.opacity(0.05))
+            : Theme(bg: Color(hex: 0xF4F4F2), card: Color(hex: 0xEAEAE7),
+                    cardStroke: Color.black.opacity(0.06), text: Color(hex: 0x1C1C1B),
+                    secondary: Color(hex: 0x848482), track: Color.black.opacity(0.09),
+                    hover: Color.black.opacity(0.04))
     }
+}
+
+// Each session's own colour for its dots and the line that joins its replies
+// (Adam, 12/4, round 3: "slightly different colors for each of them ...
+// ever-main would have its color. ProDev would have its color"). Picked by a
+// hash of the session's id, the same function on the Mac and the iPhone, so a
+// session has one colour on both.
+enum SessionTint {
+    static let shades: [UInt32] = [
+        // soft colours that sit with the orange and say nothing about urgency:
+        // no green, yellow or red (Adam, 12/4: "change the color so they don't
+        // echo priority", then "If you want to use non-automnale colors, that's
+        // totally fine. Actually, just make them look good.")
+        0x6E92BF,   // dusty blue
+        0x9D8FD0,   // lavender
+        0xB97FA8,   // mauve
+        0xB8916A,   // sand
+        0x5E9FB5,   // sea blue
+        0x958A82,   // warm grey
+    ]
+    static func of(_ session: String) -> Color { Color(hex: shades[index(session)]) }
+    static func hex(_ session: String) -> UInt32 { shades[index(session)] }
+    // the line between a session's replies: its shade half way to the ground,
+    // drawn solid, so where two rows' pieces of line meet in a gap they never
+    // show darker (a see-through line doubled there)
+    static func line(_ hex: UInt32, dark: Bool) -> Color {
+        let bg: UInt32 = dark ? 0x1F1F1F : 0xF4F4F2
+        func c(_ v: UInt32, _ shift: UInt32) -> Double { Double((v >> shift) & 0xFF) / 255 }
+        func mix(_ s: UInt32) -> Double { (c(hex, s) + c(bg, s)) / 2 }
+        return Color(red: mix(16), green: mix(8), blue: mix(0))
+    }
+    static func index(_ session: String) -> Int {
+        var h: UInt32 = 2_166_136_261                       // FNV-1a, 32 bit
+        for b in session.utf8 { h = (h ^ UInt32(b)) &* 16_777_619 }
+        return Int(h % UInt32(shades.count))
+    }
+}
+
+// A reply's time is said aloud at its start ("[12:04 pm] ..."), and the row
+// shows it already: the copy on screen leaves it out (Adam, 12/4, round 3:
+// "the time is written here, and then the time is written there again, which
+// is very confusing"). Replies made before 1.2.32 still carry it.
+func unstamp(_ s: String) -> String {
+    guard let m = s.firstMatch(of: #/^\s*\[\d{1,2}:\d{2}\s*[ap]\.?m\.?\]\s*/#.ignoresCase()) else { return s }
+    return String(s[m.range.upperBound...])
+}
+
+// How long each reply plays, read once from its audio file's header and kept
+// (the row shows it, and the phone gets it in /state)
+enum AudioLength {
+    private static var cache: [String: Double] = [:]
+    static func of(_ item: SpeechItem) -> Double? {
+        if let d = cache[item.id] { return d }
+        if demoScene != nil {   // the staged deck has no audio: a length from the words
+            return Double(item.text.split(separator: " ").count) * 0.4 + 1
+        }
+        guard let f = try? AVAudioFile(forReading: item.audioURL), f.fileFormat.sampleRate > 0 else { return nil }
+        let d = Double(f.length) / f.fileFormat.sampleRate
+        cache[item.id] = d
+        return d
+    }
+}
+
+// "12:05 PM · 2:31": when a reply was written, and how long it plays
+func whenAndLength(_ d: Date, _ length: Double?) -> String {
+    let t = d.formatted(date: .omitted, time: .shortened)
+    guard let length, length > 0 else { return t }
+    let s = Int(length.rounded())
+    return t + " · " + String(format: "%d:%02d", s / 60, s % 60)
 }
 
 // MARK: - Sort options
@@ -146,9 +225,18 @@ struct SpeechItem: Identifiable, Equatable {
     let created: Date
     let audioURL: URL
     var state: State = .queued
+    // the claude.ai link to this reply's session (Remote Control on), so the
+    // iPhone can offer "Open in Claude"; nil for older replies and others
+    var link: String? = nil
 }
 
 // MARK: - Playback + queue state
+
+// The hint line under the list (see Deck.hint): only the bar watches it.
+final class HintText: ObservableObject {
+    static let shared = HintText()
+    @Published var text = ""
+}
 
 // The two values that tick at 30 Hz during playback. See the note on
 // Deck.progress for why they are not on Deck.
@@ -278,7 +366,12 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     static let shared = Deck()
 
     @Published var items: [SpeechItem] = []
-    @Published var currentID: String?
+    @Published var currentID: String? {
+        didSet { if let c = currentID { lastCurrentID = c } }
+    }
+    // the reply that played last, kept when playback stops, so the deck's
+    // "You are here" line still has a place to sit (12/3)
+    private(set) var lastCurrentID: String?
     @Published var isPlaying = false
     // progress and level change 30 times a second while a reply plays, so
     // they live on PlayMeter, not here: as @Published members of Deck every
@@ -293,6 +386,8 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         set { PlayMeter.shared.progress = newValue }
     }
     @Published var duration: Double = 0 { didSet { PlayMeter.shared.duration = duration } }
+    // the player's own clock, not the last 30 Hz meter tick: what the iPhone is told
+    var exactProgress: Double { player.map { $0.currentTime } ?? progress }
     var level: Double {   // smoothed 0…1 speech loudness, drives the swirl
         get { PlayMeter.shared.level }
         set { PlayMeter.shared.level = newValue }
@@ -338,14 +433,27 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // playback back. Persists, so a relaunch mid-walk doesn't start talking
     // to an empty room.
     @Published private(set) var onPhone = false {
-        didSet { if demoScene == nil { UserDefaults.standard.set(onPhone, forKey: "onPhone") } }
+        didSet {
+            if demoScene == nil { UserDefaults.standard.set(onPhone, forKey: "onPhone") }
+            if !onPhone && oldValue { forgetPhonePlace() }
+        }
     }
+    // Play pressed on this Mac while the phone plays (12/3, Adam's pick A:
+    // "whichever device you press play on gets the sound, and the other goes
+    // quiet and keeps your place"). The phone sees it in /state, hands back
+    // what it was playing and where (toMac), and the Mac plays on from there.
+    @Published private(set) var phoneClaim = false
     // where the Mac was in a reply when it handed over, so the phone carries on
     // from that word instead of the top
     private(set) var phoneResume: (id: String, position: Double)?
     // .help() tooltips are flaky in a non-activating accessory panel, so
-    // hovered controls also describe themselves in the footer hint line
-    @Published var hint = ""
+    // hovered controls also describe themselves in the footer hint line.
+    // It lives on HintText, not here: as a Deck value every hover over a row's
+    // speaker redrew the whole list, which made scrolling stutter (12/3).
+    var hint: String {
+        get { HintText.shared.text }
+        set { if HintText.shared.text != newValue { HintText.shared.text = newValue } }
+    }
     // drives the "back one track" button's enabled state (published so the
     // transport updates); the ids themselves live in `history` below
     @Published private(set) var historyCount = 0
@@ -376,6 +484,9 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
            let v = GroupBy(rawValue: g) { groupBy = v }
         if let o = UserDefaults.standard.string(forKey: "replyOrder"),
            let v = ReplyOrder(rawValue: o) { replyOrder = v }
+        if UserDefaults.standard.object(forKey: "playedInPlace") != nil {
+            playedInPlace = UserDefaults.standard.bool(forKey: "playedInPlace")
+        }
         enabled = !FileManager.default.fileExists(atPath: speakOffURL.path)
         initDone = true
     }
@@ -408,7 +519,8 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var advanceGen = 0 { // invalidates a pending chime-gap advance if anything else happens
         didSet { advancePending = false }
     }
-    // True only during the 2s chime gap between one reply and the next. The
+    static let betweenReplies = 0.9   // the chime and a breath between two replies
+    // True only during the chime gap between one reply and the next. The
     // mini player ("Only while speaking") stays up through this gap and no
     // other: it used to stay up whenever anything at all was queued, so a
     // reply held behind a pause, or left after a stall (which never
@@ -493,6 +605,7 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if demoScene != nil { seedDemo(); return }   // staged content, no watching, no audio
         try? FileManager.default.removeItem(at: undoDir)   // ⌘Z doesn't reach across a relaunch
         rescan(initial: true)
+        trimPlayed()
         watch()
         watchClaudeDir()
     }
@@ -511,9 +624,9 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private func seedDemo() {
         let now = Date()
         func mk(_ id: String, _ sid: String, _ title: String, _ preview: String,
-                _ age: TimeInterval, _ state: SpeechItem.State) -> SpeechItem {
+                _ age: TimeInterval, _ state: SpeechItem.State, text: String? = nil) -> SpeechItem {
             var it = SpeechItem(id: id, sessionId: sid, project: title, title: title,
-                                preview: preview, text: preview,
+                                preview: preview, text: text ?? preview,
                                 created: now.addingTimeInterval(-age),
                                 audioURL: queueDir.appendingPathComponent(id + ".m4a"))
             it.state = state
@@ -522,7 +635,10 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // the cast matches the three sessions on the site's home screen —
         // nothing here may reference a real project's private content
         items = [
-            mk("d0", "s-ev", "everething", "Index rebuilt. Now rewiring the lookups, starting with the search bar…", 41, .playing),
+            mk("d0", "s-ev", "everething", "Index rebuilt. Now rewiring the lookups, starting with the search bar…", 41, .playing,
+               text: "Index rebuilt. Now rewiring the lookups, starting with the search bar. Two tests fail, and I know why: they still read the old field. Fixing those next, then the whole suite runs again."
+                + (ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_LONG"] == "1"
+                   ? " The search bar reads the new field already, so the old one can go once the suite is green. After that the lookups for tags and dates move over, one at a time. Each of them has its own test, so a break shows up at once. I will write again when the last one is in." : "")),
             mk("d1", "s-ev", "everething", "Now the tokenizer swap:", 95, .queued),
             mk("d2", "s-ev", "everething", "Two files change for the new index:", 150, .queued),
             mk("d3", "s-es", "events-site", "Newsletter built; 14 events made the cut.", 230, .queued),
@@ -536,9 +652,32 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         duration = 34
         progress = 13
         isPlaying = true   // visual only: no AVAudioPlayer exists in demo
+        // SPEAKYSPEAK_DEMO_PLAYING=<id>: another reply plays (d0 is then heard), to
+        // stage the playing card in the list's middle or at its foot
+        if let id = ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_PLAYING"],
+           let i = items.firstIndex(where: { $0.id == id }) {
+            items[0].state = .done
+            items[i].state = .playing
+            currentID = id
+        }
         if ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_IDLE"] == "1" {
             isPlaying = false; currentID = nil; progress = 0   // nothing playing, nothing paused
         }
+        // SPEAKYSPEAK_DEMO_LONG=1: a longer playing reply, so the open row's
+        // window has to move; SPEAKYSPEAK_DEMO_POS=<seconds>: where the voice
+        // is; SPEAKYSPEAK_DEMO_TICK=1: it moves on in real time (and round
+        // again), to watch the light go through the text (12/3)
+        let env = ProcessInfo.processInfo.environment
+        if env["SPEAKYSPEAK_DEMO_LONG"] == "1" { duration = 60 }
+        if currentID != nil, let pos = env["SPEAKYSPEAK_DEMO_POS"].flatMap(Double.init) { progress = pos }
+        if currentID != nil, env["SPEAKYSPEAK_DEMO_TICK"] == "1" {
+            Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.progress = self.progress + 0.1 >= self.duration ? 0 : self.progress + 0.1
+            }
+        }
+        // SPEAKYSPEAK_DEMO_PLAYED=move: the Up next / Played layout
+        if ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_PLAYED"] == "move" { playedInPlace = false }
         // the sort didSets skip persistence in demo, so this never leaks
         switch ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_SORT"] {
         case "flat":    groupBy = .none;    replyOrder = .newest
@@ -604,10 +743,11 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 project: obj["project"] as? String ?? "?",
                 title: { let t = obj["title"] as? String ?? ""
                          return t.isEmpty ? (obj["project"] as? String ?? "?") : t }(),
-                preview: obj["preview"] as? String ?? "",
+                preview: unstamp(obj["preview"] as? String ?? ""),
                 text: obj["text"] as? String ?? "",
                 created: Date(timeIntervalSince1970: (obj["created"] as? Double) ?? 0),
                 audioURL: audioURL)
+            item.link = obj["link"] as? String
             // played state survives app restarts via a .done marker
             if fm.fileExists(atPath: queueDir.appendingPathComponent(id + ".done").path) {
                 item.state = .done
@@ -860,18 +1000,20 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
             self.isPlaying = false
             self.progress = self.duration
             self.stopMeter()
-            // moving on to a queued reply: soft chime, a breath, then the next voice
+            // moving on to a queued reply: soft chime, a breath, then the next voice.
+            // 0.9 s in all, down from 2 s (Adam, 12/3: "They should have a slight
+            // pause, but not really much at all"); the iPhone's gap is the same.
             if !self.muted, self.hasQueued {
                 self.advanceGen += 1
                 let gen = self.advanceGen
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     guard gen == self.advanceGen, !self.isPlaying else { return }
                     let chime = NSSound(named: "Tink")
                     chime?.volume = Float(0.45 * self.volume)
                     chime?.play()
                 }
                 self.advancePending = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Deck.betweenReplies) {
                     guard gen == self.advanceGen, !self.isPlaying else { return }
                     self.advancePending = false
                     self.maybeAutoplay()
@@ -886,6 +1028,12 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         clearAttention()   // any transport touch counts as "seen"
         pausedForMic = false   // a hand on play or pause outranks the dictation pause
         micWaiting = false
+        // pick A (12/3): play pressed here while the phone plays moves the sound here,
+        // carrying on from the phone's place
+        // ...and pause pressed here while the phone plays pauses the phone, as
+        // the phone's pause pauses the Mac (12/4)
+        if byHand, followingPhone, phonePlace?.playing == true { askPhone("pause"); return }
+        if byHand, onPhone, !isPlaying { claimFromPhone(); return }
         if byHand { isPlaying ? (micStickyID = nil) : overrideMicByHand(currentID) }
         if isPlaying {
             player?.pause()
@@ -908,13 +1056,17 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func seek(to t: Double) {
+        if followingPhone { askPhone("seek", max(0, min(t, duration))); return }
         progress = max(0, min(t, duration))
         player?.currentTime = progress
         if isPausedMidItem { rememberPause() }   // a relaunch comes back to the new spot
         NowPlayingBridge.shared.update()   // keep Control Center's elapsed honest
     }
 
-    func skip(_ delta: Double) { seek(to: progress + delta) }
+    func skip(_ delta: Double) {
+        if followingPhone { askPhone("skip", delta); return }
+        seek(to: progress + delta)
+    }
 
     // The global "quiet" hotkey routes here: only skip when something is
     // actually sounding (or paused mid-reply), so the key can never cold-start
@@ -929,6 +1081,7 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // idle. Works even with an empty queue, so the skip button / global hotkey
     // double as a "make this stop" with no pause/mute side effects.
     func playNext(byHand: Bool = true) {
+        if byHand, followingPhone { askPhone("next"); return }
         if let id = currentID { setState(id, .done) }
         // While muted, skip must stay "make this stop": play() clears the
         // global mute, so starting the next reply here would unmute the app
@@ -966,6 +1119,7 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // reply → restart it; only when already near the start does it jump to the
     // previously-played reply (and if there's none earlier, it just restarts).
     func backTrack() {
+        if followingPhone { askPhone("back"); return }
         if currentID != nil, progress > 3 { seek(to: 0); return }
         if !playPrevious(), currentID != nil { seek(to: 0) }
     }
@@ -1124,6 +1278,7 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     // playing, from where it was, or (phone paused) just stand by.
     func takeBackFromPhone(id: String?, position: Double, play resume: Bool) {
         guard onPhone else { return }
+        phoneClaim = false
         onPhone = false
         phoneResume = nil
         dlog("playback back on the Mac")
@@ -1133,6 +1288,118 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    // Play pressed here while the phone plays: ask the phone for its place.
+    // A phone that does not answer in 3 s (asleep, out of reach) loses the
+    // sound anyway: the Mac plays on from where it handed over, or the next.
+    func claimFromPhone() {
+        guard onPhone, !phoneClaim else { return }
+        phoneClaim = true
+        dlog("play pressed on the Mac: asking the iPhone for its place")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.onPhone, self.phoneClaim else { return }
+            dlog("the iPhone did not answer: playing on the Mac")
+            // from where the phone last said it was, else from the handover
+            let r = self.phonePlace.map { ($0.id, $0.position(at: Date())) } ?? self.phoneResume.map { ($0.id, $0.position) }
+            self.takeBackFromPhone(id: r?.0, position: r?.1 ?? 0, play: true)
+            if !self.isPlaying, let n = self.nextPlayable { self.play(n) }
+        }
+    }
+
+    // MARK: The iPhone's place (12/4)
+    //
+    // While the phone plays, this deck follows it: the phone says which reply
+    // and where on every play, pause, seek, speed change and new reply
+    // (`phoneAt`), and the deck shows that reply open with its light and the
+    // scrubber moving, run forward here between reports. The deck's own
+    // back, back 10, forward 10, next and scrubber then move the phone's voice
+    // (`ask` in /state), as the phone's buttons move the Mac's. Play stays
+    // "the sound comes here" (pick A, 12/3). Adam, 12/4: "get the iphone and
+    // desktop versions synced better when playing".
+    struct PhonePlace: Equatable {
+        var id: String
+        var position: Double
+        var duration: Double
+        var playing: Bool
+        var rate: Double
+        var at: Date
+        func position(at now: Date) -> Double {
+            let p = playing ? position + now.timeIntervalSince(at) * rate : position
+            return min(max(0, p), duration)
+        }
+    }
+    @Published private(set) var phonePlace: PhonePlace?
+    private var phoneTicker: Timer?
+    // what the deck asks of the phone's voice, numbered so each is done once
+    private(set) var phoneAsk: (n: Int, op: String, value: Double, at: Date)?
+
+    // the reply that is playing, here or on the phone
+    var shownID: String? { currentID ?? (onPhone ? phonePlace?.id : nil) }
+    var shown: SpeechItem? { shownID.flatMap { id in items.first { $0.id == id } } }
+    var shownPlaying: Bool { isPlaying || (onPhone && currentID == nil && phonePlace?.playing == true) }
+    // the deck's buttons drive the phone's voice
+    var followingPhone: Bool { onPhone && currentID == nil && phonePlace != nil }
+
+    func phoneSaid(id: String?, position: Double, duration: Double, playing: Bool, rate: Double) {
+        guard onPhone, currentID == nil else { return }
+        guard let id, items.contains(where: { $0.id == id }) else {
+            // nothing playing there (between replies, or the queue ran out):
+            // keep the last reply open, stopped
+            if var p = phonePlace, p.playing {
+                p.position = p.position(at: Date()); p.playing = false; p.at = Date()
+                phonePlace = p
+                runPhoneTicker()
+            }
+            return
+        }
+        let next = PhonePlace(id: id, position: position, duration: duration, playing: playing,
+                              rate: rate, at: Date())
+        if let p = phonePlace, p.id == next.id, p.playing == next.playing, p.rate == next.rate,
+           p.duration == next.duration, abs(p.position(at: next.at) - position) < 0.15 {
+            return   // what the deck already shows
+        }
+        phonePlace = next
+        if self.duration != duration { self.duration = duration }
+        runPhoneTicker()
+    }
+
+    private func runPhoneTicker() {
+        phoneTicker?.invalidate(); phoneTicker = nil
+        guard let p = phonePlace else { return }
+        progress = p.position(at: Date())
+        guard p.playing else { return }
+        let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            guard let self, let p = self.phonePlace, self.currentID == nil, !self.scrubbing else { return }
+            self.progress = p.position(at: Date())
+        }
+        RunLoop.main.add(t, forMode: .common)
+        phoneTicker = t
+    }
+
+    func resumePhone() { if followingPhone { askPhone("play") } }
+
+    private func forgetPhonePlace() {
+        phoneTicker?.invalidate(); phoneTicker = nil
+        phoneAsk = nil
+        guard phonePlace != nil else { return }
+        phonePlace = nil
+        if currentID == nil { progress = 0; duration = 0 }   // play() sets its own
+    }
+
+    // one of the deck's buttons, for the phone's voice; the deck moves at once
+    // and the phone's report confirms it
+    private func askPhone(_ op: String, _ value: Double = 0) {
+        phoneAsk = ((phoneAsk?.n ?? 0) + 1, op, value, Date())
+        dlog("asking the iPhone: \(op)\(op == "seek" || op == "skip" ? String(format: " %.1f", value) : "")")
+        if var p = phonePlace, op == "seek" || op == "skip" {
+            let now = Date()
+            p.position = min(max(0, op == "seek" ? value : p.position(at: now) + value), p.duration)
+            p.at = now
+            phonePlace = p
+            runPhoneTicker()
+        }
+        objectWillChange.send()   // PhoneLink answers the phone's waiting poll
+    }
+
     // The phone finished a reply: file it as played here too, so the Mac never
     // reads it again when the walk is over.
     func markPlayed(_ item: SpeechItem) {
@@ -1140,6 +1407,21 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard item.state != .done else { return }
         setState(item.id, .done)
         resort()
+    }
+
+    // Mark heard or not heard by hand (the deck's right-click on a row, or the
+    // phone). Not heard puts a reply back in the queue, where it plays in its
+    // turn; marking never starts anything playing by itself.
+    func markHeard(_ item: SpeechItem) {
+        guard item.id != currentID else { return }
+        markPlayed(item)
+    }
+
+    func markUnheard(_ item: SpeechItem) {
+        guard item.state == .done else { return }
+        setState(item.id, .queued)
+        resort()
+        dlog("\(item.id) marked not heard")
     }
 
     // MARK: - Play order (session runs)
@@ -1169,6 +1451,14 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
     @Published var replyOrder: ReplyOrder = .newest {
         didSet { if demoScene == nil { UserDefaults.standard.set(replyOrder.rawValue, forKey: "replyOrder") }; resort() }
+    }
+    // How the deck SHOWS the list, never the play order (12/3, Adam: "the
+    // ability to not move the played sessions down to the bottom so that you
+    // can always see what the newest session is"). true: every reply in time
+    // order, newest on top, played ones staying where they are, with a
+    // "You are here" line; false: Up next, then Played below.
+    @Published var playedInPlace = true {
+        didSet { if demoScene == nil { UserDefaults.standard.set(playedInPlace, forKey: "playedInPlace") } }
     }
 
     private var groupBoost: [String: Date] = [:]   // "Play this session next" taps
@@ -1286,6 +1576,10 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private let rateSteps: [Double] = [1.0, 1.25, 1.5, 2.0, 0.8]
+    // the speed chooser's list, slowest first (Adam, 12/3: "a little chooser that pops up.
+    // So you can pick the one you want ... without having to cycle through the other speeds")
+    static let speeds: [Double] = [0.8, 1.0, 1.25, 1.5, 2.0]
+    func setRate(_ r: Double) { if Deck.speeds.contains(r) { rate = r } }
 
     func cycleRate() {
         let i = rateSteps.firstIndex(of: rate) ?? 0
@@ -1347,8 +1641,16 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         undoer.endUndoGrouping()
     }
 
+    // Replies removed by hand (a row's X, Clear played, Delete all, here or
+    // from the phone), newest last: the iPhone keeps 7 days of replies of its
+    // own and drops these too, so a removal on one device is a removal on
+    // both. A session ending or the 2-day sweep is not a removal by hand, and
+    // the phone keeps those. Undo takes them off the list again.
+    @Published private(set) var removedByHand: [String] = []
+
     func removeByHand(_ victims: [SpeechItem], _ what: String) {
         guard !victims.isEmpty else { return }
+        removedByHand = Array((removedByHand + victims.map(\.id)).suffix(500))
         for item in victims { remove(item, keep: true) }
         undoStep(what) { $0.putBack(victims, what) }
         let n = victims.count
@@ -1369,6 +1671,8 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
             if item.state == .playing { item.state = .queued }
             back.append(item)
         }
+        let backIDs = Set(back.map(\.id))
+        removedByHand.removeAll { backIDs.contains($0) }
         undoStep(what) { $0.removeByHand(back, what) }
         guard !back.isEmpty else { return }
         items.append(contentsOf: back)
@@ -1393,6 +1697,22 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
     }
 
+    // At most 99 played replies (Adam, 12/3: "99 played replies is the limit"; replies
+    // not heard yet are never capped). The oldest played go first, deleted like a
+    // session ending: not by hand, so no undo and the phone does not read it as a
+    // removal (it trims its own list the same way). The reply playing or last played
+    // always stays.
+    static let keepPlayed = 99
+    func trimPlayed() {
+        guard demoScene == nil else { return }
+        let keep: Set<String> = Set([currentID, lastCurrentID].compactMap { $0 })
+        let played = items.filter { $0.state == .done }.sorted { $0.created > $1.created }
+        let victims = played.dropFirst(Deck.keepPlayed).filter { !keep.contains($0.id) }
+        guard !victims.isEmpty else { return }
+        dlog("over \(Deck.keepPlayed) played: trimming the oldest \(victims.count)")
+        for item in victims { remove(item) }
+    }
+
     func removeAll(sessionId: String) {
         // a session ending clears its already-played replies; queued ones
         // stay — they're content the user hasn't heard yet (muted/away),
@@ -1401,6 +1721,16 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard !victims.isEmpty else { return }
         dlog("session \(sessionId) ended, clearing \(victims.count) played item(s)")
         for item in victims { remove(item) }
+    }
+
+    // The deck's ⋯ menu: every reply waiting counts as heard (the one playing
+    // finishes as it is). Like markHeard, nothing starts or stops.
+    func markAllHeard() {
+        let ids = items.filter { $0.state == .queued }.map(\.id)
+        guard !ids.isEmpty else { return }
+        for id in ids { setState(id, .done) }
+        resort()
+        dlog("marked \(ids.count) reply(s) heard by hand")
     }
 
     func clearDone(byHand: Bool = false) {
@@ -1508,8 +1838,12 @@ final class Deck: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func setState(_ id: String, _ s: SpeechItem.State) {
         if let i = items.firstIndex(where: { $0.id == id }) { items[i].state = s }
+        let marker = queueDir.appendingPathComponent(id + ".done")
         if s == .done {
-            FileManager.default.createFile(atPath: queueDir.appendingPathComponent(id + ".done").path, contents: nil)
+            FileManager.default.createFile(atPath: marker.path, contents: nil)
+            DispatchQueue.main.async { [weak self] in self?.trimPlayed() }
+        } else if s == .queued {
+            try? FileManager.default.removeItem(at: marker)
         }
     }
 }
@@ -1722,7 +2056,7 @@ final class NowPlayingBridge {
     func update() {
         let d = Deck.shared
         let center = MPNowPlayingInfoCenter.default()
-        // hasQueued keeps the claim alive across the 2s chime gap between
+        // hasQueued keeps the claim alive across the chime gap between
         // replies, so a stem click there doesn't fall through to Music
         guard let cur = d.current, d.isPlaying || d.isPausedMidItem || d.hasQueued else {
             center.nowPlayingInfo = nil
@@ -1966,6 +2300,13 @@ final class PeerGate {
 //                          25 s for a change: the phone's live feed (long poll)
 //   GET  /audio/<id>       one reply's m4a
 //   POST /cmd {"op":...}   a deck action; answers with the new state
+//
+// Keeping the two in step (12/4): /state carries `at`, this Mac's clock when
+// the place was read, so the phone runs the place forward from then, not from
+// when the answer reached it; and the deck's place is watched four times a
+// second, so a jump the deck's own changes never announce (a seek, back 10, a
+// click on a passage, the scrubber, Control Center, a stall) answers the
+// phone's waiting poll at once instead of up to 25 s later.
 final class PhoneLink {
     static let shared = PhoneLink()
     private let port: NWEndpoint.Port = 48766
@@ -1984,6 +2325,10 @@ final class PhoneLink {
     private var bumpPending = false
     private var waiting: [Int: NWConnection] = [:]
     private var nextWaitID = 0
+    // the place the phone was last told, to notice when the deck's place leaves it
+    private var told: (id: String?, playing: Bool, position: Double, rate: Double, at: Date)?
+    private var watch: Timer?
+    private var lastWatchBump = Date.distantPast
 
     // when the phone last asked anything: the deck's "Playing on iPhone" line
     // says how long ago, so a phone that died on the walk is visible at home
@@ -2009,6 +2354,24 @@ final class PhoneLink {
         reconcile()
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             self?.reconcile()
+        }
+        watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.watchPlace()
+        }
+    }
+
+    // A jump the phone was not told about: answer its waiting poll now. Only
+    // while the Mac itself plays (in Play on iPhone the phone is the clock).
+    private func watchPlace() {
+        guard !waiting.isEmpty, let t = told, !bumpPending else { return }
+        let d = Deck.shared
+        guard !d.onPhone else { return }
+        let now = d.exactProgress
+        let expected = t.playing ? min(t.position + Date().timeIntervalSince(t.at) * t.rate, d.duration) : t.position
+        guard Date().timeIntervalSince(lastWatchBump) > 1 else { return }   // a stuck clock never floods the phone
+        if t.id != d.currentID || t.playing != d.isPlaying || abs(now - expected) > 0.3 {
+            lastWatchBump = Date()
+            scheduleBump()
         }
     }
 
@@ -2098,11 +2461,14 @@ final class PhoneLink {
     }
 
     private func accept(_ conn: NWConnection) {
-        guard let from = rawAddress(conn.endpoint),
-              from.loopback || from.raw == phoneAddress || from.raw == boundAddress else {
+        // The phone and nothing else. This also let in the Mac itself, and on
+        // 11/30 an iPhone simulator on the Pro connected that way, saw Play on
+        // iPhone and played old replies through the Mac's speakers while the
+        // real phone played too (Adam: "some phantom reply on the computer").
+        guard let from = rawAddress(conn.endpoint), from.raw == phoneAddress else {
             conn.cancel(); return
         }
-        if from.raw == phoneAddress { lastSeen = Date() }
+        lastSeen = Date()
         conn.start(queue: .main)
         read(conn, Data())
         // nothing legitimate takes this long (a long poll answers within 25 s)
@@ -2142,6 +2508,24 @@ final class PhoneLink {
                 return
             }
             respond(conn, type: "audio/mp4", body: data)
+        case ("GET", let p) where p.hasPrefix("/read/"):
+            // The read-along for one reply: the markdown Claude wrote and when
+            // each spoken word starts, straight from its manifest (the hook
+            // writes `md` and `words`; older replies have neither, and answer
+            // with an empty object so the phone shows plain text).
+            let id = String(p.dropFirst("/read/".count))
+            guard let item = Deck.shared.items.first(where: { $0.id == id }) else {
+                respond(conn, status: "404 Not Found", type: "text/plain", body: Data("no such reply\n".utf8))
+                return
+            }
+            var out: [String: Any] = [:]
+            let manifest = item.audioURL.deletingPathExtension().appendingPathExtension("json")
+            if let d = try? Data(contentsOf: manifest),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                if let md = o["md"] as? String { out["md"] = md }
+                if let w = o["words"] as? [Any] { out["words"] = w }
+            }
+            respond(conn, body: (try? JSONSerialization.data(withJSONObject: out)) ?? Data("{}".utf8))
         case ("POST", "/cmd"):
             guard let o = try? JSONSerialization.jsonObject(with: r.body) as? [String: Any],
                   let op = o["op"] as? String else {
@@ -2196,16 +2580,27 @@ final class PhoneLink {
                 "sessionMuted": d.isSessionMuted(it), "group": d.groupKey(it),
             ]
             if let r = d.runPosition(of: it) { o["run"] = [r.index, r.count] }
+            if let l = it.link { o["link"] = l }
+            if let len = AudioLength.of(it) { o["duration"] = len }
             return o
         }
         var o: [String: Any] = [
             "rev": rev, "mac": macName, "version": Updater.shared.localVersion,
             "onPhone": d.onPhone, "isPlaying": d.isPlaying, "muted": d.muted, "enabled": d.enabled,
-            "volume": d.volume, "rate": d.rate, "progress": d.progress, "duration": d.duration,
-            "groupBy": d.groupBy.rawValue, "items": items,
+            "volume": d.volume, "rate": d.rate, "progress": d.exactProgress, "duration": d.duration,
+            "at": Date().timeIntervalSince1970,
+            "groupBy": d.groupBy.rawValue, "order": d.replyOrder.rawValue,
+            "pauseForMic": SettingsStore.shared.pauseForMic,
+            "removed": Array(d.removedByHand.suffix(200)), "items": items,
         ]
         if let c = d.currentID { o["currentID"] = c }
         if let r = d.phoneResume { o["resume"] = ["id": r.id, "position": r.position] }
+        if d.phoneClaim { o["claim"] = true }
+        if d.onPhone, let p = d.phonePlace { o["follows"] = p.id }
+        if let a = d.phoneAsk {
+            o["ask"] = ["n": a.n, "op": a.op, "value": a.value, "age": Date().timeIntervalSince(a.at)]
+        }
+        told = (d.currentID, d.isPlaying, d.exactProgress, d.rate, Date())
         return (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8)
     }
 
@@ -2214,7 +2609,7 @@ final class PhoneLink {
         let id = o["id"] as? String
         let item = id.flatMap { id in d.items.first { $0.id == id } }
         let value = (o["value"] as? NSNumber)?.doubleValue
-        dlog("phone link: \(op)\(id.map { " \($0)" } ?? "")")
+        if op != "phoneAt" { dlog("phone link: \(op)\(id.map { " \($0)" } ?? "")") }
         switch op {
         case "toggle": d.togglePlay()
         case "next": d.playNext()
@@ -2229,11 +2624,23 @@ final class PhoneLink {
         case "clearPlayed": d.clearDone()
         case "clearQueued": guard let ids = o["ids"] as? [String] else { return false }; d.removeQueued(ids: Set(ids))
         case "mute": d.toggleMute()
-        case "rate": d.cycleRate()
+        case "rate": if let v = value { d.setRate(v) } else { d.cycleRate() }   // the phone's chooser sends the speed
         case "volume": guard let v = value else { return false }; d.volume = min(max(v, 0), 1)
         case "toPhone": d.handToPhone()
         case "toMac": d.takeBackFromPhone(id: id, position: value ?? 0, play: o["play"] as? Bool ?? false)
         case "played": if let item { d.markPlayed(item) }
+        case "heard": if let item { d.markHeard(item) }
+        case "unheard": if let item { d.markUnheard(item) }   // gone is fine: the phone keeps its own copy
+        case "groupBy": guard let v = o["value"] as? String, let g = GroupBy(rawValue: v) else { return false }; d.groupBy = g
+        case "order": guard let v = o["value"] as? String, let r = ReplyOrder(rawValue: v) else { return false }; d.replyOrder = r
+        case "clearAll": d.clearAll()
+        case "clearPlayedByHand": d.clearDone(byHand: true)
+        case "removeByHand": if let item { d.removeByHand([item], "Remove Reply") }
+        case "pauseForMic": SettingsStore.shared.pauseForMic.toggle()
+        // where the phone's voice is (Play on iPhone), on every change there
+        case "phoneAt":
+            d.phoneSaid(id: id, position: value ?? 0, duration: (o["duration"] as? NSNumber)?.doubleValue ?? 0,
+                        playing: o["play"] as? Bool ?? false, rate: (o["rate"] as? NSNumber)?.doubleValue ?? 1)
         default: return false
         }
         return true
@@ -2293,39 +2700,6 @@ struct Spark: View {
         .compositingGroup()
         .frame(width: size, height: size)
         .scaleEffect(1 + 0.12 * pulse)
-    }
-}
-
-// MARK: - Speech-reactive swirl
-
-struct SpeechSwirl: View {
-    var level: Double
-    var active: Bool
-    var intensity: Double
-    private static let hues: [Color] = [Color(hex: 0xD97757), Color(hex: 0xE2A171), Color(hex: 0xC97E66)]
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active)) { tl in
-            Canvas { ctx, size in
-                let t = tl.date.timeIntervalSinceReferenceDate
-                ctx.addFilter(.blur(radius: 20))
-                for i in 0..<Self.hues.count {
-                    let fi = Double(i)
-                    let phase = t * (0.10 + fi * 0.045) * 2 * .pi + fi * 2.094
-                    // slow orbit + a faint tremble that rides the voice
-                    let wobble = 1 + 0.07 * level * sin(t * 9 + fi * 1.7)
-                    let cx = size.width * (0.5 + 0.36 * cos(phase))
-                    let cy = size.height * (0.55 + 0.38 * sin(phase * 1.31 + fi))
-                    let r = size.height * (0.45 + 0.30 * level) * (0.85 + 0.15 * sin(t * 0.6 + fi * 2)) * wobble
-                    let op = intensity * (0.45 + 0.55 * level) + 0.10
-                    let grad = Gradient(colors: [Self.hues[i].opacity(op), Self.hues[i].opacity(0)])
-                    ctx.fill(
-                        Path(ellipseIn: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)),
-                        with: .radialGradient(grad, center: CGPoint(x: cx, y: cy), startRadius: 0, endRadius: r))
-                }
-            }
-        }
-        .allowsHitTesting(false)
     }
 }
 
@@ -2398,9 +2772,13 @@ struct Scrubber: View {
     }
 }
 
+// grey, not the accent (Adam, 12/3: "let the volume slider be gray scale"): orange
+// is for what plays
 struct VolumeSlider: View {
     @ObservedObject var deck = Deck.shared
     let theme: Theme
+    // the Now playing card's slider takes the row (12/3); elsewhere 52pt
+    var maxWidth: CGFloat = 52
     @State private var dragging = false
     @State private var hovering = false
 
@@ -2411,11 +2789,11 @@ struct VolumeSlider: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(theme.track).frame(height: 3)
                 Capsule()
-                    .fill(LinearGradient(colors: [Theme.accent, Theme.accentDeep],
+                    .fill(LinearGradient(colors: [theme.secondary, theme.secondary],
                                          startPoint: .leading, endPoint: .trailing))
                     .frame(width: max(3, w * frac), height: 3)
                 Circle()
-                    .fill(Theme.accent)
+                    .fill(theme.secondary)
                     .frame(width: dragging || hovering ? 11 : 7, height: dragging || hovering ? 11 : 7)
                     .shadow(color: .black.opacity(0.25), radius: 1.5, y: 1)
                     .offset(x: w * frac - (dragging || hovering ? 5.5 : 3.5))
@@ -2432,7 +2810,7 @@ struct VolumeSlider: View {
                     .onEnded { _ in dragging = false })
             .onHover { hovering = $0 }
         }
-        .frame(minWidth: 34, idealWidth: 52, maxWidth: 52, minHeight: 16, maxHeight: 16)
+        .frame(minWidth: 34, idealWidth: 52, maxWidth: maxWidth, minHeight: 16, maxHeight: 16)
         .noWindowDrag()
         .help("Volume")
         // labeled but previously inert to VoiceOver: no value, no way to
@@ -2472,79 +2850,215 @@ func fmtRate(_ r: Double) -> String {
 }
 
 // Drag to move the window, for a window with no title bar (the full deck,
-// 11/22). An AppKit view under the header's empty space, moving the window
-// by hand the way the mini player's ClickThroughHostingView does: the
-// cursor's screen position minus where it grabbed. Two things tried first:
-// Apple's WindowDragGesture hands the drag to the window server, which no
-// test can drive without taking over the real mouse; a SwiftUI DragGesture
-// stops reporting once the window moves, since the cursor then stays put
-// relative to the window (it moved the window 1pt, then nothing).
+// 11/22). The drag is handed to the window server (performDrag), the way a
+// title bar's is: it moves as smoothly as any Mac window and has the system's
+// own feel, the slight resistance at a screen edge or another window's edge
+// that helps you line it up (Adam, 12/3: "kind of jerky just moving the window
+// around" and "that natural physics thing ... it kind of gives some
+// resistance"). Until 12/3 the drag was ours, the pointer minus where it
+// grabbed, moved with setFrameOrigin on the main thread, so a busy list made
+// it stutter and nothing snapped. Tests cannot drive a window-server drag
+// without taking the real mouse; the mini player keeps its own drag
+// (ClickThroughHostingView), which tests/run-panel-drag-test.sh covers.
 struct WindowDragArea: NSViewRepresentable {
     final class Handle: NSView {
         // Ours alone: a clear NSView answers true by default, and the top of
         // this row is the hidden title bar, where the window server could
         // start a drag of its own.
         override var mouseDownCanMoveWindow: Bool { false }
-        // The pointer in SCREEN coordinates, read fresh, never converted from
-        // the event's locationInWindow. That point is relative to where the
-        // window was when the event was made; by the time it is handled the
-        // last setFrameOrigin has already moved the window, so converting it
-        // with today's frame lands off by the last step and the window chased
-        // its own movement: it jittered under the pointer (Adam, 11/29: "the
-        // window is kind of glitchy when i drag it around", then "still
-        // jittery" after the title-bar fix alone).
-        private var grab: (mouse: NSPoint, origin: NSPoint)?
+        private var watching: NSObjectProtocol?
         override func mouseDown(with e: NSEvent) {
             guard let w = window else { return }
-            grab = (NSEvent.mouseLocation, w.frame.origin)
+            // the window server's drag returns at once and may send no
+            // mouseUp: a move while the button is down is the user's choice
+            // of place (PlacementMemory)
+            if watching == nil {
+                watching = NotificationCenter.default.addObserver(
+                    forName: NSWindow.didMoveNotification, object: w, queue: .main) { _ in
+                    if NSEvent.pressedMouseButtons & 1 != 0 { PopOutController.shared.userPlaced() }
+                }
+            }
+            w.performDrag(with: e)
         }
-        override func mouseDragged(with e: NSEvent) {
-            guard let w = window, let g = grab else { return }
-            let m = NSEvent.mouseLocation
-            w.setFrameOrigin(NSPoint(x: g.origin.x + m.x - g.mouse.x, y: g.origin.y + m.y - g.mouse.y))
-        }
-        override func mouseUp(with e: NSEvent) {
-            // a drag that moved it is the user's choice of place (PlacementMemory)
-            if let g = grab, let w = window, w.frame.origin != g.origin { PopOutController.shared.userPlaced() }
-            grab = nil
-        }
+        deinit { if let watching { NotificationCenter.default.removeObserver(watching) } }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
     func makeNSView(context: Context) -> Handle { Handle() }
     func updateNSView(_ v: Handle, context: Context) {}
 }
 
+// The two window buttons, the same pair at the top left of the full deck and
+// of the mini player (Adam, 12/3: "swap those two gray dots with the little X
+// and the little expansion button with the two arrows", and the mini player's
+// expand button "following whatever we decide in the main player"): hide until
+// the next reply, then change size (outward arrows on the mini player, inward
+// on the full deck). The same glyphs as before, grey, no colour. On both
+// players their centres sit 20 and 43 points in from the left edge, so
+// PopOutController.anchorShift lays one size button exactly on the other and
+// the pointer stays on it as the player grows and shrinks.
+struct WindowPair: View {
+    let theme: Theme
+    let full: Bool
+
+    var body: some View {
+        let side: CGFloat = full ? 20 : 16
+        HStack(spacing: full ? 3 : 7) {
+            Button(action: { PlayerVisibility.hideUntilNextReply() }) {
+                Image(systemName: "xmark")
+                    .font(.system(size: full ? 10 : 9, weight: .bold))
+                    .foregroundStyle(theme.secondary)
+                    .frame(width: side, height: side)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .noWindowDrag()
+            .help("Hide until the next reply. Right-click for more")
+            .accessibilityLabel(full ? "Hide the player until the next reply" : "Hide the mini player until the next reply")
+            .modifier(HintIf(on: full, text: "Hide until the next reply"))
+            Button(action: {
+                if full {
+                    PopOutController.shared.collapseToMini()
+                } else {
+                    // grow into the full deck: a window you drag, resize and keep open
+                    NotificationCenter.default.post(name: .speakyPopOut,
+                                                    object: MiniHUDController.shared.frameValue)
+                }
+            }) {
+                Image(systemName: full ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: full ? 10 : 9, weight: full ? .semibold : .bold))
+                    .foregroundStyle(theme.secondary)
+                    .frame(width: side, height: side)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .noWindowDrag()
+            .help(full ? "Back to the mini player" : "Open the full deck: the list, and a window you can move and resize")
+            .accessibilityLabel(full ? "Close the full deck, back to the mini player" : "Open the full deck")
+            .modifier(HintIf(on: full, text: "Back to the mini player"))
+        }
+        .padding(.leading, -4)   // the glyph's edge, not its frame, lines up with the text below
+    }
+
+    // the hint line lives on the full deck's bar; the mini player has none
+    private struct HintIf: ViewModifier {
+        let on: Bool
+        let text: String
+        func body(content: Content) -> some View {
+            if on { content.hoverHint(text) } else { content }
+        }
+    }
+}
+
+// What the list knows about the window, kept outside SwiftUI's state so a
+// scroll redraws nothing (the iPhone's Sight, Screen.swift): only a change in
+// what the two notes say touches state.
+final class Sight {
+    var ids: Set<String> = []                       // rows on screen
+    var hereID: String?
+    var order: [(id: String, counts: Bool)] = []    // the rows top to bottom; counts: not heard, would play
+    var row: (id: String, frame: CGRect)?           // the open row, in the window's space
+    var area: CGRect = .zero                        // the list's own frame
+    var hereX: CGFloat = 14                         // the open row's left end, with the list at rest
+}
+
+// One session's replies under its header (By session).
+struct SessionGroup: Identifiable {
+    let id: String
+    let key: String          // the session
+    let title: String
+    let items: [SpeechItem]
+}
+
+// The full deck: the list is the player (concept A, Adam's pick, 12/3:
+// "version A made by Fable is the way to go ... clean up the code and make
+// everything as simple and clean and universal as possible"). The iPhone's
+// one screen (phone/SpeakyPhone/Screen.swift) is built the same way, with
+// the same names.
+//
+// - the header: hide and back to the mini player at the top left, the name
+//   in the middle, where replies play (a small pill) and the ⋯ menu that
+//   holds every option at the right (round 2, 12/3);
+// - the list, one column, newest on top, never reordered. A filled dot is
+//   not heard, a hollow dot is heard. The reply being spoken is open in place
+//   (OpenRow): its words, with the sentence being spoken lit. With nothing
+//   playing, the last reply played stays open, so your place stays put;
+// - read along: a click on that row grows it over the list while the other
+//   rows fade away, and Back to the list brings it home;
+// - the bar at the bottom (PlayerBar): what plays next and how many wait,
+//   the scrubber, then speed, the five buttons and volume in one row.
+// Click a row to play it; click the open row to read along; right-click a
+// row or a session's header for the rest. Mute is the ⋯ menu's Read aloud
+// list and right-click (M1, 12/3).
 struct DeckView: View {
     @ObservedObject var deck = Deck.shared
     @ObservedObject private var updater = Updater.shared
-    // observed for the accent hue: this view reads Theme.accent in a dozen
-    // places and would otherwise keep the old colour until something else
-    // happened to redraw it
+    // observed for the Claude strip's switch
     @ObservedObject private var settings = SettingsStore.shared
     @ObservedObject private var popOut = PopOutController.shared
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Always true since the menu-bar popover went (11/22): the deck is a window
-    // you resize, so the list takes the room. false kept the popover's fixed
-    // width and 280pt list.
+    // you resize, so the list takes the room.
     let poppedOut: Bool
+    @State private var sight = Sight()
+    @State private var hereVisible = true
+    @State private var newerAbove = 0
+    // Sessions folded to their header (By session): this Mac's own view. A
+    // staged demo starts with none folded (SPEAKYSPEAK_DEMO_FOLD=1: all) and
+    // saves nothing.
+    @State private var collapsed: Set<String> = demoScene == nil
+        ? Set(UserDefaults.standard.stringArray(forKey: "collapsedSessions") ?? [])
+        : (ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_FOLD"] == "1" ? ["s-ev", "s-es", "s-mm"] : [])
+    // Read along slides in from the right, the same as on the iPhone (Adam's
+    // recording of 12/4): the list and the page sit side by side, opening moves
+    // both left so the list leaves a strip at the left edge with a tall arrow
+    // in the playing row's line, and back moves both right, "as if this had
+    // been open the whole time". A two-finger swipe follows the fingers both
+    // ways: right to left on the list brings the page in, left to right on the
+    // page takes it back. `readID` is set while the page is out, `slid` runs 0
+    // (the list) to 1 (the page), `drag` is where the fingers hold it meanwhile.
+    @State private var readID: String?
+    @State private var slid: CGFloat = 0
+    @State private var drag: CGFloat?
+    @State private var channelSpan: ClosedRange<CGFloat>?   // the playing row's card, in the list's space
+    @State private var glider = Glider()
+    final class Glider { var timer: Timer? }
+    private var readingOut: Bool { readID != nil && slid == 1 && drag == nil }
+    static let slide = Animation.spring(response: 0.42, dampingFraction: 0.9)
+    static let strip: CGFloat = 10   // the page runs nearly to the edge (Adam, 12/4)
+    static let nubLeft: CGFloat = 2.5  // at rest the card is a thin nub in the strip (round 3)
+    // where the arrow back sits: in the page's left margin at the card's height,
+    // or at the page's middle (round 2; SPEAKYSPEAK_ARROW=middle). Round 3 shows Adam both.
+    static let arrowAtCard = ProcessInfo.processInfo.environment["SPEAKYSPEAK_ARROW"] != "middle"
+    // the header's widths, so the centred name shows only where it fits
+    @State private var headerWidth: CGFloat = 0
+    @State private var headerLeft: CGFloat = 0
+    @State private var headerRight: CGFloat = 0
+
+    static let readGlide = Animation.smooth(duration: 0.5)
+    static let wordsOut = Animation.easeOut(duration: 0.15)
+    static let fade = Animation.easeInOut(duration: 0.25)
 
     init(poppedOut: Bool = true) { self.poppedOut = poppedOut }
 
     var body: some View {
         let theme = Theme.of(scheme)
+        // the open row: the reply playing, or the last one played. In the
+        // pause between replies (the chime) it is already the one coming, so
+        // the list and the read-along move as soon as a reply ends (Adam, 12/3:
+        // "when one track switches to the next, it should show the next track
+        // right away").
+        let here = (deck.advancePending ? deck.nextPlayable : nil)
+            ?? deck.shown ?? deck.lastCurrentID.flatMap { id in deck.items.first { $0.id == id } }
         VStack(spacing: 0) {
-            VStack(spacing: 10) {
+            VStack(spacing: 8) {
                 header(theme)
-                if deck.onPhone { phoneLine(theme) }
-                nowPlaying(theme)
-                toolbar(theme)
-                if !deck.items.isEmpty {
-                    list(theme)
-                }
+                replies(theme, here)
+                PlayerBar(theme: theme, reading: readingOut)
                 if updater.availableVersion != nil { footer(theme) }
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 12)
+            .padding(.bottom, 10)
             .padding(.top, 12)   // the header sits at the very top: no title bar row (11/22)
             .frame(maxHeight: poppedOut ? .infinity : nil, alignment: .top)
             // Claude Check, folded in (Settings ▸ Claude); never in the staged screenshots
@@ -2554,10 +3068,8 @@ struct DeckView: View {
             }
         }
         // No minHeight of its own: the window's minimum is then what the deck
-        // really needs (header, now playing, toolbar, 80pt of list, the chin),
-        // so a resize can't squeeze it. A fixed 260 here let the window go
-        // shorter than the content, which then overflowed: the header slid
-        // under the traffic lights and the bottom was cut off (Adam, 11/22).
+        // really needs (header, 120pt of list, the bar, the chin), so a resize
+        // can't squeeze it (Adam, 11/22).
         .frame(minWidth: 340, idealWidth: 360, maxWidth: poppedOut ? .infinity : 500,
                maxHeight: poppedOut ? .infinity : nil)
         .ignoresSafeArea(.container, edges: .top)   // up into the (hidden) title bar
@@ -2567,103 +3079,100 @@ struct DeckView: View {
             Divider()
             Button("Quit SpeakySpeak") { quitForGood() }
         }
-        .animation(.spring(duration: 0.35), value: deck.items)
-        .animation(.easeOut(duration: 0.25), value: deck.currentID)
+        .onChange(of: here == nil) { _, gone in if gone { closeRead() } }
     }
 
+    // MARK: Header
+
+    // × and the size arrows at the top left · SpeakySpeak in the middle · where
+    // it plays · ⋯. Adam, 12/3: "keep everything else about the proposed Mac
+    // full deck and just swap those two gray dots with the little X and the
+    // little expansion button with the two arrows". The mini player has the
+    // same pair in the same spot (WindowPair), so the pointer stays on the size
+    // button as the player grows and shrinks.
     private func header(_ theme: Theme) -> some View {
-        // No Spark mark here (Adam, 2026-08-24): the menu-bar icon and the
-        // now-playing card already carry the brand and the speech pulse, and
-        // the panel's own title does not need a second logo above it.
         HStack(spacing: 9) {
-            // Close at the top left, where a Mac window's is (Adam, 11/22);
-            // the size button stays top right, on the mini player's spot.
-            Button(action: { PlayerVisibility.hideUntilNextReply() }) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(theme.secondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
+            WindowPair(theme: theme, full: true)
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("deckHeader")).maxX } action: { headerLeft = $0 }
+            Spacer(minLength: 0)
+            HStack(spacing: 9) {
+                wherePill(theme)
+                moreMenu(theme)
             }
-            .buttonStyle(.plain)
-            .help("Hide until the next reply. Right-click for more")
-            .accessibilityLabel("Hide the player until the next reply")
-            .hoverHint("Hide until the next reply")
-            .padding(.leading, -4)   // the glyph's edge, not its frame, lines up with the card below
-            Text("SpeakySpeak")
-                .font(.system(size: 15, weight: .semibold, design: .serif))
-                .foregroundStyle(theme.text)
-                .lineLimit(1)
-                .fixedSize()   // never "SpeakySpea / k" on a narrow deck (Adam, 11/22)
-                .allowsHitTesting(false)   // the drag area below takes it
-            Spacer()
-            Button(action: { deck.toggleMute() }) {
-                Image(systemName: deck.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(deck.muted ? Theme.accent : theme.secondary)
-                    .frame(width: 24, height: 20)
-            }
-            .buttonStyle(.plain)
-            .help(deck.muted ? "Muted. New replies queue silently, click to resume." : "Mute pauses speech; new replies keep queuing")
-            .accessibilityLabel(deck.muted ? "Unmute" : "Mute")
-            .hoverHint(deck.muted ? "Unmute" : "Mute, replies still queue")
-            VolumeSlider(theme: theme)
-            Button(action: { deck.cycleRate() }) {
-                Text(fmtRate(deck.rate))
-                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
-                    // never accent-tinted: the number already says what the
-                    // speed is, and a second orange element up here competed
-                    // with the play button for attention (Adam, 2026-08-24)
-                    .foregroundStyle(theme.secondary)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(theme.track))
-            }
-            .buttonStyle(.plain)
-            .help("Playback speed, click to cycle")
-            .accessibilityLabel("Playback speed")
-            .hoverHint("Speed, click to cycle")
-            // the full deck folds back into the mini player
-            Button(action: { popOut.collapseToMini() }) {
-                Image(systemName: "arrow.down.right.and.arrow.up.left")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(theme.secondary)
-                    .frame(width: 24, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Back to the mini player")
-            .accessibilityLabel("Close the full deck, back to the mini player")
-            .hoverHint("Back to the mini player")
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerRight = $0 }
         }
+        .frame(height: 20)
+        // the name, small and centred like a Mac window's title (H2, 12/3); it
+        // steps aside when the window is too narrow to hold it clear of the
+        // buttons on either side, instead of sliding under them
+        .overlay {
+            let half = headerWidth / 2, title: CGFloat = 92
+            Text("SpeakySpeak")
+                .font(.system(size: 13, weight: .medium, design: .serif))
+                .foregroundStyle(theme.text.opacity(0.82))
+                .lineLimit(1)
+                .fixedSize()
+                .opacity(half - title / 2 > max(headerLeft, headerRight) + 8 ? 1 : 0)
+                .allowsHitTesting(false)   // the drag area below takes it
+                .accessibilityHidden(true)
+        }
+        .coordinateSpace(name: "deckHeader")
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
         // the window's handle now there's no title bar: the title and the gap
         // (and the margin above them) drag it; the buttons sit on top
         .background { WindowDragArea().padding(.top, -12).padding(.horizontal, -14) }
     }
 
-    // "Play on iPhone" is on: this Mac is queueing silently for the phone.
-    // Says when the phone last checked in, so a phone that died on a walk is
-    // obvious at the desk, and one click takes playback back.
-    private func phoneLine(_ theme: Theme) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: "iphone")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-            TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                Text(phoneSeenText(at: ctx.date))
-                    .font(.system(size: 11))
+    // Where replies play, as on the iPhone's header. Shown only when a phone is
+    // in the picture: while it plays there ("On the iPhone", a click takes it
+    // back), or while the phone app has checked in within two minutes ("On the
+    // Mac", a click hands it over, the same handover the phone's own switch
+    // makes). With no phone app awake the Mac never hands over by itself to a
+    // phone nobody is holding.
+    @ViewBuilder private func wherePill(_ theme: Theme) -> some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            let seen = PhoneLink.shared.lastSeen
+            let awake = seen.map { ctx.date.timeIntervalSince($0) < 120 } ?? false
+            if deck.onPhone {
+                pill("iphone", phonePillText(at: ctx.date), theme, on: true) {
+                    deck.takeBackFromPhone(id: nil, position: 0, play: false)
+                }
+                .help("\(phoneSeenText(at: ctx.date)). Click to play replies on this Mac again")
+                .accessibilityLabel("\(phoneSeenText(at: ctx.date)). Play on this Mac instead")
+                .hoverHint("Play replies on this Mac again")
+            } else if awake {
+                pill("laptopcomputer", "On the Mac", theme, on: false) { deck.handToPhone() }
+                    .help("Replies play on this Mac. Click to play them on the iPhone")
+                    .accessibilityLabel("Playing on the Mac. Play on the iPhone instead")
+                    .hoverHint("Play replies on the iPhone")
+            }
+        }
+    }
+
+    private func pill(_ symbol: String, _ text: String, _ theme: Theme, on: Bool,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: symbol)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(on ? Theme.accent : theme.secondary)
+                Text(text)
+                    .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(theme.secondary)
                     .lineLimit(1)
             }
-            Spacer()
-            Button("Play here") { deck.takeBackFromPhone(id: nil, position: 0, play: false) }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.accent)
-                .help("Take playback back from the iPhone")
-                .hoverHint("Play replies on this Mac again")
+            .padding(.horizontal, 4)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())   // no capsule: a quiet line, as on the iPhone (12/4)
         }
-        .padding(.horizontal, 7)
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private func phonePillText(at now: Date) -> String {
+        guard let seen = PhoneLink.shared.lastSeen else { return "On the iPhone" }
+        let mins = Int(now.timeIntervalSince(seen) / 60)
+        return mins < 2 ? "On the iPhone" : "iPhone · \(mins) min ago"
     }
 
     private func phoneSeenText(at now: Date) -> String {
@@ -2672,93 +3181,92 @@ struct DeckView: View {
         return mins < 2 ? "Playing on the iPhone" : "Playing on the iPhone, last heard from \(mins) min ago"
     }
 
-    // The row above the list: what section you're looking at on the left, the
-    // deck's controls on the right. Hovering any control replaces the label
-    // with what that control does, so the popover needs no separate hint line.
-    private var listLabel: String {
-        let live = deck.items.filter { $0.state != .done }.count
-        let played = deck.items.count - live
-        if live > 0 { return "UP NEXT · \(live)" }
-        if played > 0 { return "PLAYED · \(played)" }
-        return ""
-    }
-
-    private var axListLabel: String {
-        let live = deck.items.filter { $0.state != .done }.count
-        let played = deck.items.count - live
-        if live > 0 { return "Up next, \(live) \(live == 1 ? "reply" : "replies")" }
-        if played > 0 { return "Played, \(played) \(played == 1 ? "reply" : "replies")" }
-        return ""
-    }
-
-    private func toolbar(_ theme: Theme) -> some View {
+    // Every option lives here (12/3), the same items as the iPhone's ⋯ menu.
+    private func moreMenu(_ theme: Theme) -> some View {
         let hasDone = deck.items.contains { $0.state == .done }
-        return HStack(spacing: 2) {
-            if deck.hint.isEmpty, let wait = deck.micWaitLine {
-                Text(wait)
-                    .font(.system(size: 10, design: .serif).italic())
-                    .foregroundStyle(theme.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .help(wait)
-            } else if deck.hint.isEmpty {
-                Text(listLabel)
-                    .font(.system(size: 9, weight: .bold))
-                    .kerning(0.8)
-                    .foregroundStyle(theme.secondary)
-                    .lineLimit(1)
-                    // "UP NEXT · 3" reads the middle dot as "dot"; say it plainly
-                    .accessibilityLabel(axListLabel)
-            } else {
-                Text(deck.hint)
-                    .font(.system(size: 10, design: .serif).italic())
-                    .foregroundStyle(theme.secondary)
-                    .lineLimit(1)
+        let hasQueued = deck.items.contains { $0.state == .queued }
+        return Menu {
+            Section("Play next") {
+                Picker("Play next", selection: $deck.replyOrder) {
+                    Text("Newest reply").tag(ReplyOrder.newest)
+                    Text("Oldest reply").tag(ReplyOrder.oldest)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            Spacer(minLength: 4)
-            // Adam's order, left to right: sort, clear played, delete all, settings
-            sortMenu(theme)
-            toolbarButton("wind", theme, disabled: !hasDone,
-                          help: "Clear played: sweep away every reply you've heard",
-                          label: "Clear played", hint: "Clear played") {
-                deck.clearDone(byHand: true)
+            Section("Played replies") {
+                Picker("Played replies", selection: $deck.playedInPlace) {
+                    Text("Stay in place").tag(true)
+                    Text("Move to the bottom").tag(false)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            toolbarButton("trash", theme, disabled: deck.items.isEmpty,
-                          help: "Delete all: remove every reply, played and queued",
-                          label: "Delete all replies, played and queued", hint: "Delete all, played and queued") {
-                deck.clearAll()
+            Section("Group by session") {
+                Picker("Group by session", selection: $deck.groupBy) {
+                    Text("One list").tag(GroupBy.none)
+                    Text("By session").tag(GroupBy.session)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                if deck.groupBy == .session {
+                    Button("Fold every session") { setCollapsed(Set(deck.items.map(\.sessionId))) }
+                    Button("Open every session") { setCollapsed([]) }
+                }
             }
-            toolbarButton("gearshape", theme, disabled: false,
-                          help: "Settings: voice, appearance, updates",
-                          label: "Settings", hint: "Settings") {
-                SettingsWindowController.shared.show()
+            // M1 (12/3): mute lives here, one line per session in the list,
+            // ticked while it is read aloud, instead of a speaker on every row
+            let sessions = readAloudSessions()
+            if !sessions.isEmpty {
+                Section("Read aloud") {
+                    ForEach(sessions, id: \.item.sessionId) { s in
+                        Toggle(s.label, isOn: Binding(get: { !deck.isSessionMuted(s.item) },
+                                                      set: { _ in deck.toggleSessionMute(s.item) }))
+                    }
+                }
             }
+            Divider()
+            Button("Mark all as heard") { deck.markAllHeard() }
+                .disabled(!hasQueued)
+            Button("Clear played") { deck.clearDone(byHand: true) }
+                .disabled(!hasDone)
+            Button("Delete all") { deck.clearAll() }
+                .disabled(deck.items.isEmpty)
+            Divider()
+            Button("Settings…") { SettingsWindowController.shared.show() }
+        } label: {
+            // three dots, no circle, plain to see (Adam, 12/4)
+            Image(systemName: "ellipsis")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(theme.text.opacity(0.75))
         }
-        .frame(height: 20)
-        .padding(.horizontal, 7)
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .frame(width: 24, height: 20)
+        .help("More: play order, played replies, grouping, which sessions are read aloud, clear, settings")
+        .accessibilityLabel("More")
+        .hoverHint("Play order, grouping, read aloud, clear, settings")
     }
 
-    private func toolbarButton(_ symbol: String, _ theme: Theme, disabled: Bool,
-                               help: String, label: String, hint: String,
-                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.secondary)
-                .frame(width: 24, height: 20)
-                .contentShape(Rectangle())
+    // Each session in the list once, newest first, by its newest reply. Two
+    // sessions with one name (two windows in one repo) are told apart by the
+    // time of their newest reply.
+    private func readAloudSessions() -> [(item: SpeechItem, label: String)] {
+        var seen = Set<String>()
+        let newest = deck.items.sorted { $0.created > $1.created }
+            .filter { !$0.sessionId.isEmpty && seen.insert($0.sessionId).inserted }
+        let counts = Dictionary(newest.map { ($0.title, 1) }, uniquingKeysWith: +)
+        let time = DateFormatter()
+        time.timeStyle = .short
+        time.dateStyle = .none
+        return newest.map { it in
+            (it, counts[it.title, default: 0] > 1 ? "\(it.title), \(time.string(from: it.created))" : it.title)
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .accessibilityLabel(label)
-        .hoverHint(hint)
-        .disabled(disabled)
-        .opacity(disabled ? 0.35 : 1)
     }
 
-    // Only the update cue is left down here, and the whole row is dropped when
-    // there is no update — the controls moved up to the toolbar row (Adam,
-    // 2026-08-23). Bottom-left is still where he looks for the update.
+    // Only the update cue is down here, and the whole row is dropped when
+    // there is no update. Bottom-left is where Adam looks for the update.
     private func footer(_ theme: Theme) -> some View {
         HStack(spacing: 12) {
             if let v = updater.availableVersion {
@@ -2786,126 +3294,1268 @@ struct DeckView: View {
         .frame(height: 18)
     }
 
-    // Sorting the list IS sorting the queue — the deck speaks it top to bottom —
-    // so the menu says so rather than leaving the user to find out by listening.
-    private func sortMenu(_ theme: Theme) -> some View {
-        Menu {
-            Picker("Group by", selection: $deck.groupBy) {
-                ForEach(GroupBy.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.inline)
-            Picker("Order by", selection: $deck.replyOrder) {
-                ForEach(ReplyOrder.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.inline)
-            Divider()
-            Text("This is the play order too. Replies are read from the top down.")
-        } label: {
-            Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.secondary)
+    // MARK: The list, and the open row grown over it
+
+    private func replies(_ theme: Theme, _ here: SpeechItem?) -> some View {
+        let hereID = here?.id
+        let grouped = deck.groupBy != .none
+        let nextID = deck.nextPlayable?.id
+        let newestFirst = deck.items.sorted { a, b in
+            a.created != b.created ? a.created > b.created : a.id > b.id
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .frame(width: 24, height: 20)
-        .help("Sort: group the queue and choose the order it plays in")
-        .accessibilityLabel("Sort the queue")
-        .hoverHint("Sort: grouping and play order")
+        // what the notes count from: plain values, so writing them redraws nothing
+        sight.hereID = hereID
+        sight.order = deck.playedInPlace && !grouped
+            ? newestFirst.map { ($0.id, $0.state == .queued && !deck.isSessionMuted($0)) } : []
+        return ScrollViewReader { proxy in
+            GeometryReader { geo in
+                ZStack(alignment: .topLeading) {
+                    if deck.items.isEmpty {
+                        VStack(spacing: 8) {
+                            Spark(size: 26, color: deck.enabled ? Theme.accent.opacity(0.55) : theme.secondary.opacity(0.5))
+                            Text(deck.enabled ? "Waiting for replies…" : "Speech is off. New replies won't be spoken.")
+                                .font(.system(size: 11, design: .serif).italic())
+                                .foregroundStyle(theme.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    let travel = geo.size.width - DeckView.strip
+                    let t = drag ?? slid
+                    let edge = DeckView.strip + (1 - t) * travel   // the page's left edge
+                    let pageTop: CGFloat = 2, pageBottom = geo.size.height - 14   // room below for its shadow
+                    // The page and the playing reply's card are one shape with one
+                    // shadow: the page's left edge straight, the card a bubble that
+                    // runs into it at its row's height, joined with small curves, and
+                    // at rest a thin rounded nub in the strip (Adam, 12/4, round 3:
+                    // "this page always is just straight there ... on this side, it's
+                    // always curved ... the bubble ends there, you know, very thin",
+                    // "There's no shading here. They just connect perfectly")
+                    if readID != nil {
+                        PageShape(t: t, travel: travel, strip: DeckView.strip, cardX: sight.hereX,
+                                  nubLeft: DeckView.nubLeft, top: pageTop, bottom: pageBottom,
+                                  cardTop: channelSpan?.lowerBound ?? 0, cardBottom: channelSpan?.upperBound ?? 0,
+                                  r: LiftedCard.radius, f: 8)
+                            .lifted(theme)
+                            .allowsHitTesting(false)
+                    }
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                            if deck.playedInPlace {
+                                rows(newestFirst, theme, hereID, nextID, grouped: grouped, contiguous: false)
+                            } else {
+                                // Up next in true play order (top = next), then Played, newest first
+                                let live = deck.items.filter { $0.state != .done }
+                                let played = deck.items.filter { $0.state == .done }
+                                rows(live, theme, hereID, nextID, grouped: grouped, contiguous: true)
+                                if !played.isEmpty {
+                                    Text("PLAYED · \(played.count)")
+                                        .font(.system(size: 9, weight: .bold))
+                                        .kerning(0.8)
+                                        .foregroundStyle(theme.secondary)
+                                        .padding(.leading, 26)
+                                        .padding(.top, 10)
+                                        .padding(.bottom, 2)
+                                    rows(played, theme, hereID, nil, grouped: grouped, contiguous: true)
+                                }
+                            }
+                            // at the very bottom, whenever there are heard replies: tidy them
+                            // away in one click, ⌘Z brings them back (Adam, 12/3: "a little
+                            // cleanup button ... always be at the bottom of the list whenever
+                            // you scroll all the way down"); the iPhone's list ends the same way
+                            let heard = deck.items.filter { $0.state == .done }.count
+                            if heard > 0 {
+                                Button(action: { deck.clearDone(byHand: true) }) {
+                                    Label(heard == 1 ? "Clear 1 played reply" : "Clear \(heard) played replies", systemImage: "wind")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundStyle(Theme.accentDeep)
+                                        .padding(.horizontal, 11)
+                                        .padding(.vertical, 4)
+                                        .overlay(Capsule().strokeBorder(theme.secondary.opacity(0.35), lineWidth: 1))
+                                        .contentShape(Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 12)
+                                .help("Remove every heard reply. ⌘Z brings them back")
+                            }
+                        }
+                        .padding(.bottom, 22)   // the last row can scroll clear of the fade
+                        .padding(.horizontal, 14)
+                    }
+                    .scrollIndicators(.hidden)
+                    // The list fades out at its bottom edge instead of slicing a row
+                    // in half above the bar (Adam, 11/22).
+                    .mask {
+                        VStack(spacing: 0) {
+                            Rectangle()
+                            LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                                .frame(height: 22)
+                        }
+                    }
+                    .animation(.easeOut(duration: 0.25), value: deck.items.map(\.id))
+                    // the list fades as it slides away, all but the playing row's
+                    // words, which go in the last stretch, as the card becomes the nub
+                    // (Adam, 12/4: "the color should be completely consistent between these two")
+                    .mask {
+                        ZStack(alignment: .topLeading) {
+                            // never quite nothing, so the list still tells where its rows are
+                            Color.black.opacity(max(1 - t, 0.004))
+                            if readID != nil, let c = channelSpan {
+                                // the card keeps its colour on the way, and goes in the last
+                                // stretch, so at rest the page is one plain bubble
+                                Rectangle().frame(height: c.upperBound - c.lowerBound).offset(y: c.lowerBound)
+                                    .opacity(Double(t < 0.75 ? 1 : (1 - t) / 0.25))
+                            }
+                        }
+                    }
+                    .offset(x: -t * travel)
+                    .allowsHitTesting(readID == nil)
+                    .accessibilityHidden(readID != nil)
+                    .onAppear {
+                        if let hereID { proxy.scrollTo(hereID, anchor: .center) }
+                        // SPEAKYSPEAK_DEMO_READ=1 opens the read-along, for stills
+                        if demoScene != nil, ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_READ"] == "1" {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { openRead() }
+                        }
+                        // SPEAKYSPEAK_DEMO_SLIDE=<0...1>: the page held part way out, for stills of the join
+                        if demoScene != nil, let at = ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_SLIDE"].flatMap(Double.init) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                                guard let id = sight.hereID else { return }
+                                place(id); readID = id; slid = CGFloat(at)
+                            }
+                        }
+                    }
+                    // Your place moves down as newer replies land on top: the list goes
+                    // with it, gently, unless you have scrolled away from it yourself.
+                    .onChange(of: deck.items.map(\.id)) { _, _ in follow(proxy, hereID) }
+                    .onChange(of: hereID) { _, id in
+                        follow(proxy, id)
+                        // the page went on to the next reply: the card and arrow follow its row
+                        if readID != nil, let id { DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { place(id) } }
+                    }
+                    // SPEAKYSPEAK_DEMO_READ=toggle: open and close the read-along by itself, to film the move
+                    .task {
+                        guard demoScene != nil, ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_READ"] == "toggle" else { return }
+                        while !Task.isCancelled {
+                            try? await Task.sleep(for: .seconds(3))
+                            if readID == nil { openRead() } else { closeRead() }
+                        }
+                    }
+
+                    if readID != nil, let here {
+                        OpenRow(theme: theme, item: here, reading: true, grouped: grouped,
+                                thread: Thread(tint: SessionTint.of(here.sessionId)), onSwitch: { closeRead() })
+                            .frame(width: travel, height: pageBottom - pageTop, alignment: .top)
+                            .offset(x: edge, y: pageTop)
+                        // the way back: an arrow in the page's left margin, at the card's
+                        // height or at the page's middle (DeckView.arrowAtCard)
+                        Button(action: { closeRead() }) {
+                            Image(systemName: "chevron.compact.left")
+                                .font(.system(size: 24, weight: .semibold))
+                                .foregroundStyle(Theme.accentDeep)
+                                .frame(width: 26, height: 80)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Back to the list")
+                        .accessibilityLabel("Back to the list")
+                        .hoverHint("Back to the list")
+                        .offset(x: edge, y: arrowY(top: pageTop, bottom: pageBottom) - 40)
+                        // the strip at the left takes a click too
+                        Color.clear
+                            .frame(width: DeckView.strip, height: geo.size.height)
+                            .contentShape(Rectangle())
+                            .onTapGesture { closeRead() }
+                            .allowsHitTesting(t > 0.99)
+                    }
+                }
+                .clipped()
+                // two fingers sideways, either screen (Adam, 12/4: "on the Mac, you
+                // should be able to use two fingers on the scroll pad to do the same
+                // thing—to go right and left")
+                .background(SwipeBack(open: readID != nil && slid == 1, canOpen: here != nil, onBegin: {
+                    guard readID == nil, let id = sight.hereID else { return slid == 1 }
+                    place(id)
+                    readID = id
+                    return true
+                }, onMove: { dx in
+                    let travel = max(geo.size.width - DeckView.strip, 1)
+                    drag = min(1, max(0, (slid == 1 ? 1 : 0) - dx / travel))
+                }, onEnd: { flick in
+                    let d = drag ?? slid
+                    let opening = slid == 0
+                    let out = opening ? (d > 1 / 3 || flick) : !((1 - d) > 1 / 3 || flick)
+                    slid = d
+                    drag = nil
+                    if out {
+                        glide(to: 1)
+                    } else {
+                        glide(to: 0) { if slid == 0 { readID = nil } }
+                    }
+                }))
+                .overlay(alignment: .top) {
+                    // replies not heard that have landed out of sight above
+                    if newerAbove > 0, readID == nil {
+                        note("\(newerAbove) newer above", "arrow.up", dark: true) {
+                            if let top = sight.order.first { withAnimation(.easeInOut(duration: 0.6)) { proxy.scrollTo(top.id, anchor: .top) } }
+                        }
+                        .padding(.top, 4)
+                        .transition(.opacity)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    // the open row scrolled out of sight: one click brings it back
+                    // (opening its session first when it is folded away)
+                    if let here, !hereVisible, readID == nil {
+                        note("You are here", "waveform", dark: false) {
+                            if grouped, collapsed.contains(here.sessionId) { setCollapsed(collapsed.subtracting([here.sessionId])) }
+                            withAnimation(.easeInOut(duration: 0.6)) { proxy.scrollTo(here.id, anchor: .center) }
+                        }
+                        .padding(.bottom, 8)
+                        .transition(.opacity)
+                    }
+                }
+                .animation(DeckView.fade, value: newerAbove > 0)
+                .animation(DeckView.fade, value: hereVisible)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { sight.area = $0 }
+            }
+        }
+        // the list runs to the window's edges (its rows keep their margin inside),
+        // so the open row's card can run off the right edge
+        .padding(.horizontal, -14)
+        .frame(minHeight: 120, maxHeight: .infinity)
     }
 
-    @ViewBuilder private func nowPlaying(_ theme: Theme) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 14, style: .continuous).fill(theme.card)
-            MeterReader { m in
-                SpeechSwirl(level: m.level, active: deck.isPlaying, intensity: theme.swirlIntensity)
-            }
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(theme.cardStroke)
+    private func note(_ text: String, _ symbol: String, dark: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(text, systemImage: symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Capsule().fill(dark ? Color(hex: 0x1F1E1D) : Theme.accentDeep))
+                .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
 
-            if let cur = deck.current {
-                VStack(alignment: .leading, spacing: 7) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(cur.title)
-                            .font(.system(size: 14, weight: .semibold, design: .serif))
+    private func follow(_ proxy: ScrollViewProxy, _ id: String?) {
+        // while the page is out too, so the card it runs from follows the voice
+        if hereVisible, let id {
+            withAnimation(.easeInOut(duration: 0.6)) { proxy.scrollTo(id) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { syncSight() }
+    }
+
+    // what the two notes say, from the rows on screen
+    private func syncSight() {
+        let visible = sight.hereID.map { sight.ids.contains($0) } ?? true
+        if visible != hereVisible { hereVisible = visible }
+        var n = 0
+        if !sight.ids.isEmpty {
+            for r in sight.order {
+                if sight.ids.contains(r.id) { break }
+                if r.counts { n += 1 }
+            }
+        }
+        if n != newerAbove { newerAbove = n }
+    }
+
+    // MARK: Read along and back
+
+    private func openRead() {
+        guard readID == nil, let id = sight.hereID else { return }
+        place(id)
+        drag = nil
+        readID = id
+        if reduceMotion { slid = 1 } else { glide(to: 1) }
+    }
+
+    private func closeRead() {
+        guard readID != nil else { return }
+        drag = nil
+        if reduceMotion { slid = 0; readID = nil; return }
+        glide(to: 0) { if slid == 0 { readID = nil } }
+    }
+
+    // The slide is stepped by hand, a frame at a time, never by a SwiftUI
+    // animation: the page's text is drawn by AppKit, which jumps straight to
+    // where an animation ends, so it sat cut off inside the moving card (12/4).
+    private func glide(to target: CGFloat, then: (() -> Void)? = nil) {
+        glider.timer?.invalidate()
+        let from = slid, start = CACurrentMediaTime(), length = 0.34
+        glider.timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 120, repeats: true) { timer in
+            MainActor.assumeIsolated {
+                let k = min(1, (CACurrentMediaTime() - start) / length)
+                let eased = 1 - pow(1 - k, 3)
+                if k >= 1 {
+                    timer.invalidate()
+                    slid = target
+                    then?()
+                } else {
+                    slid = from + (target - from) * eased
+                }
+            }
+        }
+    }
+
+    // where the playing row's card is, in the list's space
+    private func place(_ id: String) {
+        let c = sight.row.flatMap { $0.id == id ? ($0.frame.minY - sight.area.minY)...($0.frame.maxY - sight.area.minY) : nil }
+        if c != channelSpan { channelSpan = c }
+    }
+
+    // the arrow's middle: at the card's middle when the card is on the page's
+    // edge, kept clear of the page's ends; else the page's middle
+    private func arrowY(top: CGFloat, bottom: CGFloat) -> CGFloat {
+        let middle = (top + bottom) / 2
+        guard DeckView.arrowAtCard, let c = channelSpan, c.upperBound > top + 16, c.lowerBound < bottom - 16 else { return middle }
+        return min(max((max(c.lowerBound, top) + min(c.upperBound, bottom)) / 2, top + 40), bottom - 40)
+    }
+
+    // MARK: Rows
+
+    // One list, or each session's replies under its name (By session).
+    @ViewBuilder
+    private func rows(_ items: [SpeechItem], _ theme: Theme, _ hereID: String?, _ nextID: String?,
+                      grouped: Bool, contiguous: Bool) -> some View {
+        if grouped {
+            let groups = sessionGroups(items, contiguous: contiguous)
+            ForEach(groups) { g in
+                let muted = deck.mutedSessions.contains(g.key)
+                let folded = collapsed.contains(g.key)
+                // a folded or muted session shows only its header, and the open row
+                // if it is in there, so you always see where the voice is
+                let shown = muted || folded ? g.items.filter { $0.id == hereID } : g.items
+                let thread = Thread.of(shown.map { ($0.id, $0.sessionId, $0.sessionId) })
+                Section {
+                    ForEach(shown) { item in
+                        row(item, theme, hereID, nextID, grouped: true, thread: thread[item.id] ?? Thread())
+                    }
+                } header: {
+                    SessionHeader(theme: theme, group: g, folded: folded || muted, muted: muted, hereID: hereID,
+                                  onToggle: { alone in
+                                      // one session open at a time (N1, 12/3): opening one folds
+                                      // the rest; folding one folds only it; Option-click is alone
+                                      if !folded || alone {
+                                          setCollapsed(collapsed.symmetricDifference([g.key]))
+                                      } else {
+                                          setCollapsed(Set(deck.items.map(\.sessionId)).subtracting([g.key]))
+                                      }
+                                  })
+                }
+            }
+        } else {
+            // One list: a muted session is one line where its newest reply was, "markemark ·
+            // muted · 6 replies · Unmute" (Adam, 12/3); the open row always shows
+            let muted = items.filter { deck.isSessionMuted($0) && $0.id != hereID }
+            let lead = Dictionary(muted.map { ($0.sessionId, $0.id) }, uniquingKeysWith: { a, _ in a })
+            // a muted line stands alone: it joins no thread
+            let thread = Thread.of(items.compactMap { item in
+                !deck.isSessionMuted(item) || item.id == hereID ? (item.id, item.sessionId, item.sessionId)
+                    : lead[item.sessionId] == item.id ? (item.id, "muted " + item.id, item.sessionId) : nil
+            })
+            ForEach(items) { item in
+                if !deck.isSessionMuted(item) || item.id == hereID {
+                    row(item, theme, hereID, nextID, grouped: false, thread: thread[item.id] ?? Thread())
+                } else if lead[item.sessionId] == item.id {
+                    MutedLine(theme: theme, item: item, count: muted.filter { $0.sessionId == item.sessionId }.count)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ item: SpeechItem, _ theme: Theme, _ hereID: String?, _ nextID: String?, grouped: Bool,
+                     thread: Thread) -> some View {
+        Group {
+            if item.id == hereID {
+                OpenRow(theme: theme, item: item, reading: false, grouped: grouped, thread: thread,
+                        bare: readID != nil, onSwitch: { openRead() })
+                    .padding(.vertical, 3)
+                    // where the page's card runs from: the row's place, kept up to date
+                    // while the page is out, so the card follows the row
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
+                        sight.row = (item.id, f)
+                        if readID == nil { sight.hereX = f.minX - sight.area.minX } else { place(item.id) }
+                    }
+            } else {
+                ReplyRow(item: item, isNext: item.id == nextID, sessionMuted: deck.isSessionMuted(item),
+                         grouped: grouped, theme: theme, thread: thread)
+                    .equatable()
+            }
+        }
+        .id(item.id)
+        .onAppear { sight.ids.insert(item.id); syncSight() }
+        .onDisappear {
+            sight.ids.remove(item.id)
+            if sight.row?.id == item.id { sight.row = nil }
+            syncSight()
+        }
+    }
+
+    private func setCollapsed(_ c: Set<String>) {
+        withAnimation(DeckView.fade) { collapsed = c }
+        if demoScene == nil { UserDefaults.standard.set(c.sorted(), forKey: "collapsedSessions") }
+    }
+
+    // Sessions in the order of their first row here. `contiguous`: only rows
+    // next to each other join (the Up next list is in play order, where a
+    // session can come round again); otherwise every reply of a session.
+    private func sessionGroups(_ rows: [SpeechItem], contiguous: Bool) -> [SessionGroup] {
+        var out: [SessionGroup] = []
+        var index: [String: Int] = [:]
+        for item in rows {
+            let k = item.sessionId
+            if let i = contiguous ? (out.last?.key == k ? out.count - 1 : nil) : index[k] {
+                out[i] = SessionGroup(id: out[i].id, key: k, title: out[i].title, items: out[i].items + [item])
+            } else {
+                index[k] = out.count
+                out.append(SessionGroup(id: item.id, key: k, title: item.title, items: [item]))
+            }
+        }
+        return out
+    }
+}
+
+// MARK: - Session header (By session)
+
+// Sticky above its session's replies: a chevron, the name, "2 not heard · 5
+// replies"; a click folds the session to this header, and opening one folds
+// the others (N1, 12/3), so the folded headers are the list of sessions and
+// one click moves between them. Right-click holds the rest (M1, 12/3). A
+// muted session is only its header, with Muted and Unmute (Adam, 12/3: "a way
+// to collapse the sessions ... I'd like to just focus on one session at a
+// time"; "when a session is muted, they should disappear from the tracks
+// list, other than the one section title").
+struct SessionHeader: View {
+    @ObservedObject var deck = Deck.shared
+    let theme: Theme
+    let group: SessionGroup
+    let folded: Bool
+    let muted: Bool
+    let hereID: String?
+    // true: this session alone (Option-click), the others stay as they are
+    let onToggle: (_ alone: Bool) -> Void
+
+    var body: some View {
+        let first = group.items.first
+        HStack(spacing: 6) {
+            Image(systemName: muted ? "speaker.slash.fill" : "chevron.right")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(theme.secondary)
+                .rotationEffect(.degrees(folded ? 0 : 90))
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(group.title)
+                        .font(.system(size: 12.5, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                    Text(status)
+                        .font(.system(size: 10).monospacedDigit())
+                        .foregroundStyle(notHeard > 0 && !muted ? Theme.accentDeep : theme.secondary)
+                        .lineLimit(1)
+                }
+                // folded: what it said last, so a folded session still tells you what is new
+                if folded, !muted, let first {
+                    Text(first.preview)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(theme.secondary)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 4)
+            if muted, let first {
+                Button(action: { deck.toggleSessionMute(first) }) {
+                    Text("Unmute")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Theme.accentDeep)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 2)
+                        .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Unmute \(group.title)")
+            }
+        }
+        .padding(.vertical, 5)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.bg)
+        .contentShape(Rectangle())
+        // Option-click opens or folds this one alone and leaves the others be
+        .onTapGesture { if !muted { onToggle(NSEvent.modifierFlags.contains(.option)) } }
+        // what the header's own ⋯ held until 12/3 (M1: a header is the fold
+        // arrow, the name and the counts)
+        .contextMenu {
+            if !muted {
+                Button(folded ? "Open" : "Fold") { onToggle(false) }
+            }
+            if let first {
+                Button("Play this session next") { deck.playGroupNext(group.key) }
+                    .disabled(muted || !group.items.contains { $0.state == .queued })
+                Button(muted ? "Unmute this session" : "Mute this session") { deck.toggleSessionMute(first) }
+            }
+            Divider()
+            Button("Remove its queued replies") { deck.removeQueued(groupKey: group.key, byHand: true) }
+                .disabled(!group.items.contains { $0.state == .queued })
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(group.title), \(status)\(muted ? "" : folded ? ", folded" : ", open")")
+        .accessibilityAction(named: folded ? "Open" : "Fold") { if !muted { onToggle(false) } }
+    }
+
+    private var notHeard: Int { group.items.filter { $0.state == .queued && $0.id != hereID }.count }
+
+    private var status: String {
+        if muted { return "Muted" }
+        let n = group.items.count
+        let replies = n == 1 ? "1 reply" : "\(n) replies"
+        return notHeard > 0 ? "\(notHeard) not heard · \(replies)" : "all heard · \(replies)"
+    }
+}
+
+// MARK: - A row
+
+// The dot, and the line that joins it to the replies of the same session
+// just above and below: filled is not heard, hollow is heard, each session in
+// its own colour (Adam, 12/4, round 3: "when it's, like, two that are
+// identical, they should have a connection line. But then they're not
+// identical, they should be on their own"). The iPhone's RowDot is the same.
+struct RowDot: View {
+    enum Kind { case notHeard, heard, muted, here }
+    let theme: Theme
+    let kind: Kind
+    var thread = Thread()
+    var live = false   // the open row while its reply sounds: the halo breathes with the voice
+    static let mid: CGFloat = 14.5   // the dot's middle, from the row's top
+
+    var body: some View {
+        let tint = thread.tint
+        ZStack(alignment: .top) {
+            // through the rows' gaps too, so a line never breaks between two replies
+            if thread.up { line(tint).frame(height: RowDot.mid + 4).offset(y: -4) }
+            if thread.down { line(tint).frame(maxHeight: .infinity).padding(.top, RowDot.mid).padding(.bottom, -4) }
+            Group {
+                switch kind {
+                case .notHeard: Circle().fill(tint).frame(width: 7, height: 7)
+                case .heard: Circle().fill(theme.bg).overlay(Circle().strokeBorder(tint.opacity(0.75), lineWidth: 1.2)).frame(width: 7, height: 7)
+                case .muted: Image(systemName: "speaker.slash.fill").font(.system(size: 7.5)).foregroundStyle(theme.secondary)
+                    .frame(width: 11, height: 11).background(theme.bg)
+                case .here: Circle().fill(tint).frame(width: 7, height: 7)
+                    .background(MeterReader { m in
+                        Circle().fill(tint.opacity(0.28)).frame(width: 14, height: 14)
+                            .scaleEffect(1 + 0.55 * (live ? m.level : 0))
+                    })
+                }
+            }
+            .padding(.top, RowDot.mid - (kind == .muted ? 5.5 : 3.5))
+        }
+        .frame(width: 26)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .accessibilityHidden(true)
+    }
+
+    private func line(_ tint: Color) -> some View {
+        Rectangle().fill(SessionTint.line(thread.hex, dark: theme.bg == Color(hex: 0x1F1F1F))).frame(width: 1.2)
+    }
+}
+
+// Where a row stands among its neighbours: its session's colour, and whether
+// the rows above and below are the same session.
+struct Thread: Equatable {
+    var tint: Color = Theme.accent
+    var hex: UInt32 = 0xD97757
+    var up = false
+    var down = false
+
+    // from the rows in the order they show (id, session key to join on, session id for the colour)
+    static func of(_ shown: [(id: String, key: String, session: String)]) -> [String: Thread] {
+        var out: [String: Thread] = [:]
+        for (i, r) in shown.enumerated() {
+            out[r.id] = Thread(tint: SessionTint.of(r.session), hex: SessionTint.hex(r.session),
+                               up: i > 0 && shown[i - 1].key == r.key,
+                               down: i + 1 < shown.count && shown[i + 1].key == r.key)
+        }
+        return out
+    }
+}
+
+// "12:05 PM · 2:31" in light grey at a row's right: when it was written, and
+// how long it plays (Adam, 12/4, round 3: "It should say the time and then the
+// duration ... if it's right justified, it would look better")
+struct RowTime: View {
+    let item: SpeechItem
+    let theme: Theme
+    var body: some View {
+        Text(whenAndLength(item.created, AudioLength.of(item)))
+            .font(.system(size: 9.5).monospacedDigit())
+            .foregroundStyle(theme.secondary)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+struct NextTag: View {
+    var body: some View {
+        Text("NEXT")
+            .font(.system(size: 7.5, weight: .bold))
+            .kerning(0.5)
+            .foregroundStyle(Theme.accentDeep)
+            .padding(.horizontal, 4)
+            .padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1))
+            .fixedSize()
+            .accessibilityLabel("Plays next")
+    }
+}
+
+func openInClaude(_ item: SpeechItem) -> URL? {
+    // a link with a real session id (a hook of 11/30 could write a bare one)
+    guard let link = item.link, link.count > 40, link.hasPrefix("https://claude.ai/code/session_") else { return nil }
+    return URL(string: link)
+}
+
+// Holds no observed model and compares equal on what it draws, so a change
+// elsewhere in the deck redraws no row (the iPhone's ReplyRow does the same).
+struct ReplyRow: View, Equatable {
+    private var deck: Deck { Deck.shared }
+    let item: SpeechItem
+    let isNext: Bool
+    let sessionMuted: Bool
+    // grouped rows sit under a session header that already carries the title
+    let grouped: Bool
+    let theme: Theme
+    var thread = Thread()
+    @State private var hover = false
+    // demo staging pins one row's hover state so screenshots show the actions
+    private var effHover: Bool { hover || item.id == Deck.demoHoverID }
+
+    var body: some View {
+        let heard = item.state == .done
+        let muted = sessionMuted && !heard
+        HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if !grouped {
+                        Text(item.title)
+                            .font(.system(size: 12.5, weight: .semibold, design: .serif))
                             .foregroundStyle(theme.text)
                             .lineLimit(1)
-                            // names the now-playing card for VoiceOver as a
-                            // jumpable heading, with no container grouping
-                            // (a .contain wrapper would force VO users to
-                            // step INTO the card before reaching Play)
-                            .accessibilityLabel("Now playing. \(cur.title)")
-                            .accessibilityAddTraits(.isHeader)
-                        Text(cur.created, style: .time)
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(theme.secondary)
-                        // where this reply sits in its session's run, so a
-                        // story mid-play says how much of it is left
-                        if let pos = deck.runPosition(of: cur) {
-                            Text("· \(pos.index) of \(pos.count)")
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(theme.secondary)
-                                .accessibilityLabel("Reply \(pos.index) of \(pos.count) from this session")
-                        }
-                        Spacer()
                     }
-                    Text(cur.preview)
-                        .font(.system(size: 11))
+                    if isNext && !muted && !heard { NextTag() }
+                    Spacer(minLength: 4)
+                    // one time, at the right, and how long it plays; the remove
+                    // button takes its place while the pointer is on the row
+                    RowTime(item: item, theme: theme).opacity(effHover ? 0 : 1)
+                }
+                Text(item.preview)
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.text.opacity(0.7))
+                    .lineLimit(1)
+            }
+            .opacity(heard || muted ? 0.5 : 1)
+            // One VoiceOver stop per row, and the hover-revealed buttons, which do
+            // not exist until a pointer arrives, as custom actions.
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(axRowLabel)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { deck.play(item) }
+            .accessibilityAction(named: sessionMuted ? "Unmute this session" : "Mute this session") { deck.toggleSessionMute(item) }
+            .accessibilityAction(named: "Remove from the queue") { deck.removeByHand([item], "Remove Reply") }
+            .accessibilityAction(named: heard ? "Mark as not heard" : "Mark as heard") {
+                if heard { deck.markUnheard(item) } else { deck.markHeard(item) }
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if effHover {
+                Button(action: { deck.removeByHand([item], "Remove Reply") }) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
                         .foregroundStyle(theme.secondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                .help("Remove")
+                .hoverHint("Remove")
+                .accessibilityLabel("Remove \(item.title) from the queue")
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.leading, 26)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .leading) { RowDot(theme: theme, kind: muted ? .muted : heard ? .heard : .notHeard, thread: thread) }
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(effHover ? theme.hover : .clear))
+        .contentShape(Rectangle())
+        .onTapGesture { deck.play(item) }
+        .help("Click to play it now")
+        .onHover { inside in
+            hover = inside
+            // the hover buttons vanish with the row highlight, so their
+            // hint can be left stranded: clear it on the way out
+            if !inside, deck.hint == "Remove" {
+                deck.hint = ""
+            }
+        }
+        // the same row actions as the iPhone's hold menu
+        .contextMenu {
+            Button("Play now") { deck.play(item) }
+            if let url = openInClaude(item) {
+                Button("Open in Claude") { NSWorkspace.shared.open(url) }
+            }
+            Divider()
+            if heard {
+                Button("Mark as not heard") { deck.markUnheard(item) }
+            } else {
+                Button("Mark as heard") { deck.markHeard(item) }
+            }
+            Button("Play this session next") { deck.playGroupNext(deck.groupKey(item)) }
+                .disabled(deck.groupBy == .none)
+            Button(sessionMuted ? "Unmute this session" : "Mute this session") { deck.toggleSessionMute(item) }
+            Divider()
+            Button("Remove") { deck.removeByHand([item], "Remove Reply") }
+        }
+    }
+
+    static func == (a: ReplyRow, b: ReplyRow) -> Bool {
+        a.item == b.item && a.isNext == b.isNext && a.sessionMuted == b.sessionMuted
+            && a.grouped == b.grouped && a.theme == b.theme && a.thread == b.thread
+    }
+
+    // spoken row summary: state first, then what it is
+    private var axRowLabel: String {
+        let state: String
+        switch item.state {
+        case .playing: state = "Now playing"
+        case .done:    state = "Heard"
+        case .queued:  state = sessionMuted ? "Muted session, will not play" : isNext ? "Plays next" : "Not heard"
+        }
+        return "\(state). \(item.title). \(item.preview)"
+    }
+}
+
+// One list: a muted session's replies, folded to one line.
+struct MutedLine: View {
+    let theme: Theme
+    let item: SpeechItem     // the session's newest reply
+    let count: Int
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(item.title)
+                .font(.system(size: 12.5, weight: .semibold, design: .serif))
+                .foregroundStyle(theme.text.opacity(0.6))
+                .lineLimit(1)
+            Text("· muted · \(count == 1 ? "1 reply" : "\(count) replies")")
+                .font(.system(size: 10).monospacedDigit())
+                .foregroundStyle(theme.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(action: { Deck.shared.toggleSessionMute(item) }) {
+                Text("Unmute")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.accentDeep)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .overlay(Capsule().strokeBorder(Theme.accent.opacity(0.6), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Unmute \(item.title)")
+        }
+        .padding(.vertical, 6)
+        .padding(.leading, 26)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .leading) { RowDot(theme: theme, kind: .muted, thread: Thread(tint: SessionTint.of(item.sessionId))) }
+    }
+}
+
+// MARK: - The open row
+
+// The reply being spoken (or the last one played), open in place: its name
+// and time, then its words with the sentence being spoken lit (O1, Adam's
+// pick, 12/3). Nothing else sits on it: the YOU ARE HERE pill, the Read along
+// button and the speaker went (Y1, R1, M1, 12/3), since the tint, the dot and
+// the lit sentence already mark the row, and a click on it reads along. By
+// session its name is the header right above, so the row shows only the time.
+// `reading` is the same row grown over the list: the whole reply, the page
+// following the voice, with Back to the list and Open in Claude at the
+// bottom, where there is room to act on it.
+struct OpenRow: View {
+    @ObservedObject var deck = Deck.shared
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let theme: Theme
+    let item: SpeechItem
+    let reading: Bool
+    let grouped: Bool
+    var thread = Thread()
+    // the read-along is out: the page draws this card (PageShape), as one piece with itself
+    var bare = false
+    let onSwitch: () -> Void
+    // Which words are up: the row's few lines, or the whole reply. They swap
+    // one after the other, the leaving words gone before the arriving ones
+    // come in. Until 12/3 both rode the row's own grow animation and were
+    // seen on top of each other for about a fifth of a second (recorded).
+    @State private var linesUp = true
+    @State private var pageUp = false
+    @State private var swaps = 0   // a swap that is taken back cancels the late half of the last
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                if !grouped {
+                    Text(item.title)
+                        .font(.system(size: 12.5, weight: .semibold, design: .serif))
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                RowTime(item: item, theme: theme)
+            }
+            // the pill is gone, the words stay for VoiceOver: a jumpable heading
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("You are here. \(item.title)")
+            .accessibilityAddTraits(.isHeader)
+            // One box for the words, which the row's moving edge opens and closes: the
+            // few lines fade out, the whole reply fades in behind them, and the clip
+            // shows only as much of it as the row has grown to.
+            ZStack(alignment: .topLeading) {
+                SpokenLine(item: item, theme: theme)
+                    .opacity(linesUp ? 1 : 0)
+                    .accessibilityHidden(reading)
+                if pageUp {
+                    ReadAlongText(item: item, theme: theme)
+                }
+            }
+            .frame(maxHeight: reading ? .infinity : nil, alignment: .top)
+            .clipped()
+            // small, at the bottom right, out of the way (Adam, 12/4: "some kind of
+            // outward arrow thing that just says open in Claude real small")
+            if pageUp, let url = openInClaude(item) {
+                HStack(spacing: 3) {
+                    Spacer(minLength: 0)
+                    Button(action: { NSWorkspace.shared.open(url) }) {
+                        HStack(spacing: 2) {
+                            Text("Open in Claude")
+                            Image(systemName: "arrow.up.right").imageScale(.small)
+                        }
+                    }
+                    .help("Open this session in Claude")
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(theme.secondary)
+                .frame(height: 18)
+                .transition(.opacity)
+            }
+        }
+        .padding(.top, 6)
+        .padding(.bottom, reading ? 3 : 8)
+        .padding(.leading, 26)
+        .padding(.trailing, 10)
+        .frame(maxWidth: .infinity, maxHeight: reading ? .infinity : nil, alignment: .topLeading)
+        .background(alignment: .leading) {
+            RowDot(theme: theme, kind: .here, thread: reading ? Thread(tint: thread.tint, hex: thread.hex) : thread,
+                   live: deck.shownPlaying && item.id == deck.shownID)
+        }
+        // lifted off the page, rounded where it starts and running on off the
+        // right edge, toward the page it opens into (Adam, 12/4: "they would
+        // simply be rounded here. And on this side, they would just continue
+        // to the right"); solid, so nothing shows through it as it slides. The
+        // page's ground is drawn under the page, one piece with the card (PageShape).
+        .background { if !bare && !reading { LiftedCard(theme: theme) } }
+        .contentShape(Rectangle())
+        .onChange(of: reading) { _, now in swapWords(reading: now) }
+        // a copy that opens already grown (Reduce Motion) starts on the page
+        .onAppear { if reading { linesUp = false; pageUp = true } }
+        .onTapGesture { if !reading { onSwitch() } }
+        // the pointer hint stands in for the old button's words (R1, 12/3)
+        .help(reading ? "" : "Click to read along: the whole reply, the spoken sentence lit")
+        .onHover { inside in
+            if inside && !reading { deck.hint = "Read along" }
+            else if deck.hint == "Read along" { deck.hint = "" }
+        }
+        .accessibilityAction(named: reading ? "Back to the list" : "Read along") { onSwitch() }
+        .contextMenu {
+            if item.state == .done {
+                Button("Play now") { deck.play(item) }
+                Button("Mark as not heard") { deck.markUnheard(item) }
+            }
+            if !reading { Button("Read along") { onSwitch() } }
+            if let url = openInClaude(item) {
+                Button("Open in Claude") { NSWorkspace.shared.open(url) }
+            }
+            Divider()
+            Button("Play this session next") { deck.playGroupNext(deck.groupKey(item)) }
+                .disabled(deck.groupBy == .none || !deck.items.contains { $0.sessionId == item.sessionId && $0.state == .queued })
+            Button(deck.isSessionMuted(item) ? "Unmute this session" : "Mute this session") { deck.toggleSessionMute(item) }
+            Divider()
+            Button("Remove") { deck.removeByHand([item], "Remove Reply") }
+        }
+    }
+
+    // the leaving words go first and quickly, the arriving words come in
+    // behind them, so two texts are never on screen at once
+    private func swapWords(reading now: Bool) {
+        if reduceMotion {
+            withAnimation(DeckView.fade) { linesUp = !now; pageUp = now }
+            return
+        }
+        swaps += 1
+        let mine = swaps
+        withAnimation(DeckView.wordsOut) { if now { linesUp = false } else { pageUp = false } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            guard swaps == mine else { return }
+            withAnimation(.easeInOut(duration: 0.3)) { if now { pageUp = true } else { linesUp = true } }
+        }
+    }
+}
+
+// The playing reply's card: a neutral shade a step off the ground, lifted
+// with a soft shadow, rounded at the left only, running off the right edge.
+// The read-along page is the same stuff (PageShape), with the same shadow.
+struct LiftedCard: View {
+    let theme: Theme
+    static let radius: CGFloat = 12
+    var body: some View {
+        UnevenRoundedRectangle(topLeadingRadius: LiftedCard.radius, bottomLeadingRadius: LiftedCard.radius,
+                               bottomTrailingRadius: 0, topTrailingRadius: 0, style: .circular)
+            .lifted(theme)
+            .padding(.trailing, -24)   // on past the window's edge
+    }
+}
+
+extension Shape {
+    // The lifted stuff, the same for the card and the page: a flat shade a step
+    // off the ground with a soft shadow under it. Liquid Glass over it (Adam,
+    // 12/4, round 3: "Ideally, we would use a little bit of liquid glass") was
+    // tried: its lit rim ran along the curves where the card meets the page and
+    // lightened the thin nub, a seam where he asked for none ("There's no shading
+    // here. They just connect perfectly"). Off unless asked for, to compare.
+    @ViewBuilder func lifted(_ theme: Theme) -> some View {
+        let solid = fill(theme.lifted)
+            .shadow(color: .black.opacity(theme.lift), radius: 8, x: 0, y: 3)
+            .shadow(color: .black.opacity(theme.lift * 0.4), radius: 1, x: 0, y: 0.5)
+        if #available(macOS 26, *), Theme.glassCard {
+            solid.overlay(Color.clear.glassEffect(.regular, in: self))
+        } else {
+            solid
+        }
+    }
+}
+
+// The read-along page and the playing row's card as one piece, one fill and
+// one shadow (Adam, 12/4, round 3: "They're not two separate ... There's no
+// shading here. They just connect perfectly"). The page's left edge is
+// straight, full height, and never changes; the card runs into it at its row's
+// height, rounded at its own left end, and joins it with a small concave curve
+// above and below ("leading into the next page"). Where the card meets the
+// page's top or foot, that side runs straight on. `t` is how far out the page
+// is: the page's edge and the card's left end both come from it, so the card
+// slides with the list and stops as a thin nub in the strip. The iPhone's
+// PageShape is the same.
+struct PageShape: Shape {
+    var t: CGFloat
+    let travel: CGFloat
+    let strip: CGFloat        // the edge the page leaves at the left
+    let cardX: CGFloat        // the card's left end with the list at rest
+    let nubLeft: CGFloat      // where it stops: a thin nub in the strip
+    let top: CGFloat
+    let bottom: CGFloat
+    var cardTop: CGFloat      // the card's top and bottom (equal: no card)
+    var cardBottom: CGFloat
+    let r: CGFloat            // the card's corners
+    let f: CGFloat            // the curves where card meets page
+
+    var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>> {
+        get { AnimatablePair(t, AnimatablePair(cardTop, cardBottom)) }
+        set { t = newValue.first; cardTop = newValue.second.first; cardBottom = newValue.second.second }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let edge = strip + (1 - t) * travel
+        let right = max(rect.maxX, edge) + 40          // on past the window's right edge
+        let left = max(cardX - t * travel, nubLeft)
+        var p = Path()
+        var ct = max(top, cardTop), cb = min(bottom, cardBottom)
+        guard cb - ct > 10, edge - left > 1 else {
+            p.addRect(CGRect(x: edge, y: top, width: right - edge, height: bottom - top))
+            return p
+        }
+        // close to the page's top or foot: that side of the card runs straight on
+        if ct - top < f + 3 { ct = top }
+        if bottom - cb < f + 3 { cb = bottom }
+        let w = edge - left
+        let rr = min(r, w / 2, (cb - ct) / 2)
+        let ff = max(0, min(f, w - rr))
+        p.move(to: CGPoint(x: right, y: top))
+        p.addLine(to: CGPoint(x: right, y: bottom))
+        if cb < bottom {
+            p.addLine(to: CGPoint(x: edge, y: bottom))
+            p.addArc(tangent1End: CGPoint(x: edge, y: cb), tangent2End: CGPoint(x: left, y: cb), radius: min(ff, bottom - cb))
+        }
+        p.addArc(tangent1End: CGPoint(x: left, y: cb), tangent2End: CGPoint(x: left, y: ct), radius: rr)
+        p.addArc(tangent1End: CGPoint(x: left, y: ct), tangent2End: CGPoint(x: right, y: ct), radius: rr)
+        if ct > top {
+            p.addArc(tangent1End: CGPoint(x: edge, y: ct), tangent2End: CGPoint(x: edge, y: top), radius: min(ff, ct - top))
+            p.addLine(to: CGPoint(x: edge, y: top))
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+// A two-finger sideways swipe on the trackpad: on the list, right to left
+// brings the read-along in; on the page, left to right takes it back. Reported
+// as it moves (dx: how far the fingers went, right is positive), so the page
+// follows the fingers, and swallowed, so the scroll views never see it. Up and
+// down passes through.
+struct SwipeBack: NSViewRepresentable {
+    let open: Bool                 // the page is out
+    let canOpen: Bool              // there is a playing row to open
+    let onBegin: () -> Bool        // a swipe the right way started: false refuses it
+    let onMove: (CGFloat) -> Void
+    let onEnd: (Bool) -> Void      // flicked
+
+    func makeNSView(context: Context) -> SwipeView { SwipeView() }
+    func updateNSView(_ v: SwipeView, context: Context) {
+        v.open = open; v.canOpen = canOpen; v.onBegin = onBegin; v.onMove = onMove; v.onEnd = onEnd
+    }
+
+    final class SwipeView: NSView {
+        var open = false
+        var canOpen = false
+        var onBegin: () -> Bool = { false }
+        var onMove: (CGFloat) -> Void = { _ in }
+        var onEnd: (Bool) -> Void = { _ in }
+        private var monitor: Any?
+        private var dx: CGFloat = 0
+        private var last: CGFloat = 0
+        private var decided = false
+        private var tracking = false
+        private var opening = false
+        private var ours = false      // the swipe just taken: its momentum is swallowed too
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let m = monitor { NSEvent.removeMonitor(m); monitor = nil }
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in
+                self?.handle(e) ?? e
+            }
+        }
+
+        private func handle(_ e: NSEvent) -> NSEvent? {
+            guard e.window === window, e.hasPreciseScrollingDeltas else { return e }
+            // the momentum after a swipe we took is ours too
+            if e.momentumPhase != [] { return ours ? nil : e }
+            if e.phase == .began || e.phase == .mayBegin {
+                dx = 0; last = 0; decided = false; tracking = false; ours = false
+                if !(open || canOpen) || !bounds.contains(convert(e.locationInWindow, from: nil)) { decided = true }
+            }
+            if e.phase == .ended || e.phase == .cancelled {
+                guard tracking else { return e }
+                tracking = false
+                ours = true
+                onEnd(opening ? last < -5 : last > 5)
+                return nil
+            }
+            guard !(decided && !tracking) else { return e }
+            // which way the fingers went, whichever way scrolling is set
+            let fx = e.isDirectionInvertedFromDevice ? e.scrollingDeltaX : -e.scrollingDeltaX
+            let fy = e.scrollingDeltaY
+            if !decided {
+                if abs(fx) + abs(fy) < 1.5 { return e }
+                decided = true
+                guard abs(fx) > abs(fy) * 1.4 else { return e }
+                opening = !open
+                guard opening ? fx < 0 : fx > 0 else { return e }
+                guard onBegin() else { return e }
+                tracking = true
+            }
+            dx = opening ? min(0, dx + fx) : max(0, dx + fx)
+            last = fx
+            onMove(dx)
+            return nil
+        }
+
+        deinit { if let m = monitor { NSEvent.removeMonitor(m) } }
+    }
+}
+
+// MARK: - The bar at the bottom
+
+// What plays next and how many wait, centred in one quiet line; the five
+// buttons, centred, the play button highest; then the scrubber with its times,
+// between speed at the left and volume at the right. The same on the iPhone
+// (Adam's recording of 12/4: "the pause button is nice when it's higher" and
+// "this volume and 1.25 button could get moved down here"). Speed and volume
+// are the same width, so the bar is symmetric around the play button (12/3).
+struct PlayerBar: View {
+    @ObservedObject var deck = Deck.shared
+    @ObservedObject private var hintText = HintText.shared
+    let theme: Theme
+    var reading = false   // the read-along is out: the next line says what comes next
+    // SPEAKYSPEAK_DEMO_VOLUME=1 opens the volume popover, for stills
+    @State private var volumeOpen = demoScene != nil && ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_VOLUME"] == "1"
+
+    var body: some View {
+        VStack(spacing: 4) {
+            nextLine
+            HStack(spacing: 12) {
+                transportButton("backward.end.fill") { deck.backTrack() }
+                    .help("Restart this reply, or go back one")
+                    .accessibilityLabel("Restart this reply, or go back one")
+                    .hoverHint("Restart · back one reply")
+                transportButton("gobackward.10") { deck.skip(-10) }
+                    .help("Back 10 seconds")
+                    .accessibilityLabel("Back 10 seconds")
+                    .hoverHint("Back 10 seconds")
+                playButton
+                transportButton("goforward.10") { deck.skip(10) }
+                    .help("Forward 10 seconds")
+                    .accessibilityLabel("Forward 10 seconds")
+                    .hoverHint("Forward 10 seconds")
+                transportButton("forward.end.fill") { deck.playNext() }
+                    .help(deck.hasQueued ? "Skip to the next reply" : "Skip: stop this reply")
+                    .accessibilityLabel(deck.hasQueued ? "Play next" : "Skip")
+                    .hoverHint(deck.hasQueued ? "Skip to the next reply" : "Skip: stop this reply")
+                    .disabled(!deck.shownPlaying && !deck.hasQueued)
+                    .opacity(!deck.shownPlaying && !deck.hasQueued ? 0.35 : 1)
+            }
+            .frame(maxWidth: .infinity)
+            HStack(alignment: .top, spacing: 6) {
+                speedMenu
+                VStack(spacing: 0) {
                     Scrubber(theme: theme)
-                    // The buttons are one symmetric cluster centred on the
-                    // card, with the times laid UNDER it at the edges, so the
-                    // play button sits on the centre line (Adam, 11/22: "it
-                    // should be centered properly"; next had no partner then).
-                    ZStack {
                     HStack {
                         MeterReader { m in
                             Text(fmtTime(m.progress))
-                                .font(.system(size: 10).monospacedDigit())
-                                .foregroundStyle(theme.secondary)
                         }
                         Spacer()
-                        Text(fmtTime(deck.duration))
-                            .font(.system(size: 10).monospacedDigit())
-                            .foregroundStyle(theme.secondary)
+                        MeterReader { m in
+                            Text("-" + fmtTime(max(0, deck.duration - m.progress)))
+                        }
                     }
-                    HStack(spacing: 16) {
-                        transportButton("backward.end.fill", theme) { deck.backTrack() }
-                            .help("Restart this reply, or go back one")
-                            .accessibilityLabel("Restart this reply, or go back one")
-                            .hoverHint("Restart · back one reply")
-                        transportButton("gobackward.10", theme) { deck.skip(-10) }
-                            .help("Back 10 seconds")
-                            .accessibilityLabel("Back 10 seconds")
-                            .hoverHint("Back 10 seconds")
-                        playButton
-                        transportButton("goforward.10", theme) { deck.skip(10) }
-                            .help("Forward 10 seconds")
-                            .accessibilityLabel("Forward 10 seconds")
-                            .hoverHint("Forward 10 seconds")
-                        transportButton("forward.end.fill", theme) { deck.playNext() }
-                            .help(deck.hasQueued ? "Skip to the next reply" : "Skip: stop this reply")
-                            .accessibilityLabel(deck.hasQueued ? "Play next" : "Skip")
-                            .hoverHint(deck.hasQueued ? "Skip to the next reply" : "Skip: stop this reply")
-                            .disabled(!deck.isPlaying && !deck.hasQueued)
-                            .opacity(!deck.isPlaying && !deck.hasQueued ? 0.35 : 1)
-                    }
-                    }
+                    .font(.system(size: 10).monospacedDigit())
+                    .foregroundStyle(theme.secondary)
+                    .padding(.top, -4)
                 }
-                .padding(12)
-            } else {
-                VStack(spacing: 8) {
-                    Spark(size: 26, color: deck.enabled ? Theme.accent.opacity(0.55) : theme.secondary.opacity(0.5))
-                    Text(!deck.enabled ? "Speech is off. New replies won't be spoken."
-                         : deck.items.isEmpty ? "Waiting for replies…" : "Hover a reply and press play")
-                        .font(.system(size: 11, design: .serif).italic())
-                        .foregroundStyle(theme.secondary)
-                }
-                .padding(.vertical, 22)
+                volumeButton
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // "Next: everething 11:53 AM", centred over the buttons, only while the
+    // read-along is out: in the list the next row says it (Adam, 12/4). A
+    // hovered control's hint, the microphone wait, speech off or mute take its
+    // place in either. The line keeps its height, so nothing jumps.
+    private var nextLine: some View {
+        return HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Group {
+                if !hintText.text.isEmpty {
+                    Text(hintText.text).font(.system(size: 10.5, design: .serif).italic())
+                } else if let wait = deck.micWaitLine {
+                    Text(wait).font(.system(size: 10.5, design: .serif).italic()).help(wait)
+                } else if !deck.enabled {
+                    Text("Speech is off. New replies won't be spoken.")
+                } else if deck.muted {
+                    Text("Muted. New replies wait here.")
+                } else if !reading {
+                    Text(" ")
+                } else if let next = deck.nextPlayable {
+                    Text("Next: ") + Text(next.title).font(.system(size: 11, weight: .semibold, design: .serif)).foregroundColor(theme.text.opacity(0.8))
+                        + Text("  ") + Text(next.created, style: .time)
+                } else {
+                    Text("Nothing waiting. A new reply starts by itself.")
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.85)
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(theme.secondary)
+        .frame(maxWidth: .infinity)
+        .frame(height: 16)
+        // how many wait, at the list's bottom right, in the line the list leaves
+        // empty (Adam, 12/4: "in the bottom right hand corner of the list")
+        .overlay(alignment: .trailing) {
+            let waiting = deck.items.filter { $0.state == .queued && !deck.isSessionMuted($0) }.count
+            if !reading, hintText.text.isEmpty, deck.micWaitLine == nil, deck.enabled, !deck.muted, waiting > 0 {
+                Text("\(waiting) waiting")
+                    .font(.system(size: 9.5).monospacedDigit())
+                    .foregroundStyle(theme.secondary)
+            }
+        }
+    }
+
+    // a chooser, not a cycle (Adam, 12/3: "a little chooser that pops up")
+    private var speedMenu: some View {
+        Menu {
+            ForEach(Deck.speeds, id: \.self) { r in
+                Button { deck.setRate(r) } label: {
+                    if r == deck.rate { Label(fmtRate(r), systemImage: "checkmark") } else { Text(fmtRate(r)) }
+                }
+            }
+        } label: {
+            Text(fmtRate(deck.rate))
+                .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                // never accent-tinted: a second orange element competed with
+                // the play button for attention (Adam, 2026-08-24)
+                .foregroundStyle(theme.secondary)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(Capsule().fill(theme.track))
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .noWindowDrag()
+        .help("Playback speed: click to choose")
+        .accessibilityLabel("Playback speed")
+        .hoverHint("Speed: click to choose")
+        .frame(width: 44, alignment: .leading)
+    }
+
+    // Volume: the speaker opens Mute and the slider, which is grey (Adam, 12/3:
+    // "let the volume slider be gray scale"): orange is for what plays.
+    private var volumeButton: some View {
+        Button(action: { volumeOpen.toggle() }) {
+            Image(systemName: deck.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(deck.muted ? Theme.accent : theme.secondary)
+                .frame(width: 44, height: 26, alignment: .trailing)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .noWindowDrag()
+        .help(deck.muted ? "Muted. Click for volume and Unmute" : "Volume and Mute")
+        .accessibilityLabel("Volume")
+        .accessibilityValue(deck.muted ? "Muted" : "\(Int((deck.volume * 100).rounded())) percent")
+        .hoverHint(deck.muted ? "Muted: click to unmute" : "Volume and mute")
+        .popover(isPresented: $volumeOpen, arrowEdge: .bottom) {
+            HStack(spacing: 10) {
+                Button(action: { deck.toggleMute() }) {
+                    Text(deck.muted ? "Unmute" : "Mute")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(deck.muted ? Theme.accentDeep : theme.text)
+                        .frame(width: 58, height: 22)
+                        .background(Capsule().fill(theme.track))
+                }
+                .buttonStyle(.plain)
+                .help(deck.muted ? "Muted. New replies queue silently, click to resume." : "Mute pauses speech; new replies keep queuing")
+                VolumeSlider(theme: theme, maxWidth: 130)
+                    .frame(width: 130)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
     }
 
     private var playButton: some View {
@@ -2913,22 +4563,22 @@ struct DeckView: View {
             ZStack {
                 Circle().fill(LinearGradient(colors: [Theme.accent, Theme.accentDeep],
                                              startPoint: .top, endPoint: .bottom))
-                Image(systemName: deck.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 12, weight: .bold))
+                Image(systemName: deck.shownPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(.white)
-                    .offset(x: deck.isPlaying ? 0 : 1)
+                    .offset(x: deck.shownPlaying ? 0 : 1)
             }
-            .frame(width: 34, height: 34)
+            .frame(width: 36, height: 36)
             .modifier(LevelScale())
             .shadow(color: Theme.accent.opacity(0.35), radius: 5, y: 2)
         }
         .buttonStyle(.plain)
-        .help(deck.isPlaying ? "Pause" : "Play")
-        .accessibilityLabel(deck.isPlaying ? "Pause" : "Play")
-        .hoverHint(deck.isPlaying ? "Pause" : "Play")
+        .help(deck.shownPlaying ? "Pause" : "Play")
+        .accessibilityLabel(deck.shownPlaying ? "Pause" : "Play")
+        .hoverHint(deck.shownPlaying ? "Pause" : "Play")
     }
 
-    private func transportButton(_ symbol: String, _ theme: Theme, action: @escaping () -> Void) -> some View {
+    private func transportButton(_ symbol: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .medium))
@@ -2938,335 +4588,883 @@ struct DeckView: View {
         }
         .buttonStyle(.plain)
     }
-
-    private func list(_ theme: Theme) -> some View {
-        // Up Next in true play order (top = next), grouped into session runs;
-        // Played grayed below, newest first, ungrouped (a graveyard doesn't
-        // need headers). The playing reply shows in place inside its run so
-        // its position in the story is visible.
-        let grouping = deck.groupBy != .none
-        let live = deck.items.filter { $0.state != .done }
-        let played = deck.items.filter { $0.state == .done }
-        let nextUpID = deck.nextPlayable?.id   // the bright dot skips muted sessions too
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                if !live.isEmpty {
-                    // its "UP NEXT · n" header is the toolbar row above, which
-                    // is also where the icons and the hover hint live
-                    section(live, nextUpID: nextUpID, grouping: grouping,
-                            playable: true, theme: theme)
-                }
-                if !played.isEmpty {
-                    if !live.isEmpty {
-                        sectionHeader("Played", count: played.count, theme)
-                            .padding(.top, 8)
-                    }
-                    section(played, nextUpID: nil, grouping: grouping,
-                            playable: false, theme: theme)
-                }
-            }
-            .padding(.top, 2)
-            .padding(.bottom, 22)   // the last row can scroll clear of the fade
-        }
-        // trackpads and wheels still scroll; the overlay bar covered the
-        // row action icons on the right edge (Adam, 2026-08-25)
-        .scrollIndicators(.hidden)
-        // The list fades out at its bottom edge instead of slicing a row in
-        // half against the footer (Adam, 11/22: "a little strip that's cut
-        // off at the bottom ... or a fading gradient").
-        .mask {
-            VStack(spacing: 0) {
-                Rectangle()
-                LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 26)
-            }
-        }
-        .frame(minHeight: 80, maxHeight: poppedOut ? .infinity : 280)
-    }
-
-    // `playable` = the live section, whose group headers get the reorder and
-    // remove actions; the played list is history and its headers are inert.
-    @ViewBuilder
-    private func section(_ items: [SpeechItem], nextUpID: String?, grouping: Bool,
-                         playable: Bool, theme: Theme) -> some View {
-        if grouping {
-            ForEach(GroupBlock.chunk(items, key: deck.groupKey, title: deck.groupTitle)) { block in
-                GroupHeaderRow(block: block, actions: playable, theme: theme)
-                ForEach(block.items) { item in
-                    DeckRow(item: item, isCurrent: item.id == deck.currentID,
-                            isNextUp: item.id == nextUpID, grouped: true, theme: theme)
-                }
-            }
-        } else {
-            ForEach(items) { item in
-                DeckRow(item: item, isCurrent: item.id == deck.currentID,
-                        isNextUp: item.id == nextUpID, grouped: false, theme: theme)
-            }
-        }
-    }
-
-    private func sectionHeader(_ title: String, count: Int, _ theme: Theme) -> some View {
-        Text("\(title.uppercased()) · \(count)")
-            .font(.system(size: 9, weight: .bold))
-            .kerning(0.8)
-            .foregroundStyle(theme.secondary)
-            .padding(.horizontal, 7)
-            .padding(.bottom, 1)
-    }
 }
 
-// One group's contiguous run of replies. Blocks are contiguous in Deck.items
-// by construction (see resort()), so chunking consecutive rows on the group
-// key is enough to find them. The key and title come from Deck rather than
-// being read off the item, so a new grouping mode only has to change there.
-struct GroupBlock: Identifiable {
-    let id: String
-    let key: String
-    let title: String
-    let items: [SpeechItem]
+// MARK: - The spoken text (12/3)
+//
+// The reply cut into sentences, each with when the voice says it. The times
+// come from the manifest's `words` (the warm voice daemon's word timings, the
+// same ones the iPhone's read-along uses); a reply without them gets times
+// shared out by length over its duration, which is close enough to light the
+// right sentence. Read once per reply and kept.
+struct ReadSentence: Equatable {
+    let text: String
+    let start: Double
+    let end: Double
+}
 
-    static func chunk(_ rows: [SpeechItem],
-                      key: (SpeechItem) -> String,
-                      title: (SpeechItem) -> String) -> [GroupBlock] {
-        var out: [GroupBlock] = []
-        var run: [SpeechItem] = []
-        var runKey = ""
-        func flush() {
-            guard let head = run.first else { return }
-            out.append(GroupBlock(id: head.id, key: runKey, title: title(head), items: run))
-            run = []
+enum ReadText {
+    private static var cache: [String: [ReadSentence]] = [:]
+
+    static func sentences(_ item: SpeechItem, duration: Double) -> [ReadSentence] {
+        if let c = cache[item.id] { return c }
+        if cache.count > 60 { cache.removeAll() }
+        let manifest = item.audioURL.deletingPathExtension().appendingPathExtension("json")
+        if let d = try? Data(contentsOf: manifest),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let ws = o["words"] as? [[String: Any]], !ws.isEmpty {
+            let out = fromWords(ws)
+            if !out.isEmpty { cache[item.id] = out; return out }
         }
-        for item in rows {
-            let k = key(item)
-            if !run.isEmpty && k != runKey { flush() }
-            runKey = k
-            run.append(item)
+        let src = withoutHeading(item.text.isEmpty ? item.preview : item.text)
+        var parts: [String] = []
+        let ns = src as NSString
+        ns.enumerateSubstrings(in: NSRange(location: 0, length: ns.length), options: .bySentences) { sub, _, _, _ in
+            if let t = sub?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty { parts.append(t) }
+        }
+        if parts.isEmpty { parts = [src] }
+        guard duration > 0 else {
+            // no length yet: shown unlit, and worked out again once it is known
+            return parts.map { ReadSentence(text: $0, start: .infinity, end: .infinity) }
+        }
+        let total = Double(max(1, parts.reduce(0) { $0 + $1.count }))
+        var t = 0.0
+        let out = parts.map { p -> ReadSentence in
+            let d = duration * Double(p.count) / total
+            defer { t += d }
+            return ReadSentence(text: p, start: t, end: t + d)
+        }
+        cache[item.id] = out
+        return out
+    }
+
+    // Tokens come one word or one mark at a time ("speakyspeak", ".",
+    // "[11:43", "am", "]"): marks join the word before, and a sentence ends
+    // at a full stop, question or exclamation mark.
+    // The voice opens with a heading the row already shows: "everething.
+    // [10:43 pm]". It is left out of the words (Adam, 12/3: the read-along
+    // began "everething. [10:43 pm] The A9+ double lid is printing").
+    static func withoutHeading(_ s: String) -> String {
+        guard let m = s.firstMatch(of: #/^[^\[\n]{0,80}\[\d{1,2}:\d{2}\s*[ap]\.?m\.?\]\s*/#.ignoresCase()) else { return s }
+        return String(s[m.range.upperBound...])
+    }
+
+    private static func fromWords(_ all: [[String: Any]]) -> [ReadSentence] {
+        // the same heading in the timings: through the time ("[10:43", "pm", "]")
+        var ws = all[...]
+        let tok = { (w: [String: Any]) in (w["w"] as? String) ?? "" }
+        if let open = all.prefix(10).firstIndex(where: { tok($0).hasPrefix("[") }),
+           var close = all[open...].prefix(4).firstIndex(where: {
+               tok($0).hasSuffix("]") || ["am", "pm"].contains(tok($0).lowercased()) }) {
+            if close + 1 < all.count, tok(all[close + 1]) == "]" { close += 1 }
+            ws = all[(close + 1)...]
+        }
+        var out: [ReadSentence] = []
+        var buf = ""
+        var start: Double?
+        var end = 0.0
+        func flush() {
+            let t = buf.trimmingCharacters(in: .whitespaces)
+            if !t.isEmpty, let s = start { out.append(ReadSentence(text: t, start: s, end: end)) }
+            buf = ""; start = nil
+        }
+        for w in ws {
+            guard let tok = w["w"] as? String, !tok.isEmpty else { continue }
+            let s = (w["s"] as? Double) ?? end
+            let e = (w["e"] as? Double) ?? s
+            let joins = tok.first.map { ".,;:!?)]}%".contains($0) || $0 == "'" || $0 == "\u{2019}" } ?? false
+            if buf.isEmpty || joins || buf.hasSuffix("(") || buf.hasSuffix("[") || buf.hasSuffix("\u{201C}") {
+                buf += tok
+            } else {
+                buf += " " + tok
+            }
+            if start == nil { start = s }
+            end = e
+            // a list number ("5.") is not the end of a sentence
+            let listNumber = tok == "." && (buf.dropLast().split(separator: " ").last.map { $0.count <= 2 && $0.allSatisfy(\.isNumber) } ?? false)
+            if (tok == "." && !listNumber) || tok == "!" || tok == "?" { flush() }
         }
         flush()
         return out
     }
 
-    // "3:19-3:26", or one time when the run starts and ends in the same minute
-    var timeSpan: String {
-        let times = items.map(\.created).sorted()
-        guard let first = times.first, let last = times.last else { return "" }
-        let a = GroupBlock.clock.string(from: first), b = GroupBlock.clock.string(from: last)
-        return a == b ? a : "\(a)\u{2013}\(b)"
-    }
-
-    var countLabel: String { items.count == 1 ? "1 reply" : "\(items.count) replies" }
-
-    private static let clock: DateFormatter = {
-        let f = DateFormatter()
-        let is24 = (DateFormatter.dateFormat(fromTemplate: "j", options: 0, locale: .current) ?? "")
-            .contains("H")
-        f.dateFormat = is24 ? "HH:mm" : "h:mm"
-        return f
-    }()
-}
-
-struct GroupHeaderRow: View {
-    @ObservedObject var deck = Deck.shared
-    let block: GroupBlock
-    let actions: Bool
-    let theme: Theme
-    @State private var hover = false
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(block.title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(theme.text)
-                .lineLimit(1)
-            Text("\u{00B7} \(block.countLabel) \u{00B7} \(block.timeSpan)")
-                .font(.system(size: 9).monospacedDigit())
-                .foregroundStyle(theme.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            if hover && actions {
-                Button(action: { deck.playGroupNext(block.key) }) {
-                    Image(systemName: "arrow.up.to.line")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .help("Play this session next")
-                .hoverHint("Play this session next")
-                .accessibilityLabel("Play \(block.title) next")
-                Button(action: { deck.removeQueued(groupKey: block.key, byHand: true) }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(theme.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Remove this session's queued replies")
-                .hoverHint("Remove this session's queued replies")
-                .accessibilityLabel("Remove queued replies from \(block.title)")
-            }
-        }
-        .padding(.vertical, 3)
-        .padding(.leading, 7)
-        .padding(.trailing, 12)   // clear of the right edge, like the rows
-        .padding(.top, 4)
-        .contentShape(Rectangle())
-        // the header's hover-revealed buttons, reachable without a pointer
-        .accessibilityElement(children: .combine)
-        .accessibilityAction(named: "Play this session next") { deck.playGroupNext(block.key) }
-        .accessibilityAction(named: "Remove this session's queued replies") { deck.removeQueued(groupKey: block.key, byHand: true) }
-        .onHover { inside in
-            hover = inside
-            if !inside, deck.hint.hasPrefix("Play this") || deck.hint.hasPrefix("Remove this") {
-                deck.hint = ""
-            }
-        }
+    // the sentence being said at `t`, or nil after the last
+    static func index(in sentences: [ReadSentence], at t: Double) -> Int? {
+        // between two sentences (a pause), the next one is lit already
+        guard let i = sentences.firstIndex(where: { t < $0.end }) else { return nil }
+        return sentences[i].start.isFinite ? i : nil
     }
 }
 
-struct DeckRow: View {
+// The open row's words (O1, Adam's pick, 12/3): the reply stays still and the
+// light moves through it, sentence by sentence, with the sentences around the
+// lit one dim. The row is only as tall as the text, up to three lines, and
+// keeps that height while the reply plays. The window over the text stays put
+// while the lit sentence fits in it; when the voice moves past it, the text
+// slides up so the lit sentence starts on the top line. It is one text moving,
+// never two crossing: until 12/3 the lit sentence was put first and the old
+// and new sentence cross-faded at different places, so they overlapped, and
+// three lines were kept free even for a one-line sentence (an empty band). A
+// reply that is not playing (the last one played) shows its opening words
+// unlit.
+struct SpokenLine: View {
     @ObservedObject var deck = Deck.shared
     let item: SpeechItem
-    let isCurrent: Bool
-    let isNextUp: Bool
-    // grouped rows sit under a session header that already carries the title,
-    // so they collapse to one line: status, time, preview
-    let grouped: Bool
     let theme: Theme
-    @State private var hover = false
-    // demo staging pins one row's hover state so screenshots show the actions
-    private var effHover: Bool { hover || item.id == Deck.demoHoverID }
+    // the width the lines are broken at. A new copy of the row (the read-along's,
+    // laid over the row as it grows) starts from the row's last width, so its
+    // words are there from its first frame instead of one frame later
+    @State private var width: CGFloat
+    private static var lastWidth: [String: CGFloat] = [:]
+
+    init(item: SpeechItem, theme: Theme) {
+        self.item = item
+        self.theme = theme
+        _width = State(initialValue: SpokenLine.lastWidth[item.id] ?? 0)
+    }
 
     var body: some View {
-        HStack(spacing: 2) {
-            // the row itself is inert — status reads on the left, actions
-            // (play / remove / reorder) live on the right
-            HStack(spacing: 8) {
-                statusIcon.frame(width: 16)
-                if grouped {
-                    Text(item.created, style: .time)
-                        .font(.system(size: 9).monospacedDigit())
-                        .foregroundStyle(theme.secondary)
-                    Text(item.preview)
-                        .font(.system(size: 10))
-                        .foregroundStyle(theme.secondary)
-                        .lineLimit(1)
-                } else {
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(item.title)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(theme.text)
-                            Text(item.created, style: .time)
-                                .font(.system(size: 9).monospacedDigit())
-                                .foregroundStyle(theme.secondary)
-                        }
-                        Text(item.preview)
-                            .font(.system(size: 10))
-                            .foregroundStyle(theme.secondary)
+        MeterReader { m in
+            let live = item.id == deck.shownID
+            let all = ReadText.sentences(item, duration: live ? deck.duration : 0)
+            let lines = SpokenLines.lines(all, width: width, key: item.id)
+            let lit = live ? ReadText.index(in: all, at: m.progress) : nil
+            // where the voice is inside the lit sentence, for one too long for the window
+            let within: Double = lit.map { i in
+                let s = all[i]
+                return s.end > s.start ? min(1, max(0, (m.progress - s.start) / (s.end - s.start))) : 0
+            } ?? 0
+            let past = live && lit == nil && m.progress > 0.1   // after the last sentence
+            // equatable: the meter ticks 30 times a second, the words redraw only
+            // when the light or the window moves
+            SpokenLines(lines: lines, lit: lit,
+                        top: SpokenLines.top(lines, lit: lit, within: within, past: past),
+                        theme: theme)
+                .equatable()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
+            width = $0
+            if SpokenLine.lastWidth.count > 40 { SpokenLine.lastWidth.removeAll() }
+            SpokenLine.lastWidth[item.id] = $0
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(item.preview)
+    }
+}
+
+struct SpokenLines: View, Equatable {
+    // one piece of a line: which sentence it belongs to, and its words
+    struct Run: Equatable { let sentence: Int; let text: String }
+    typealias Line = [Run]
+
+    let lines: [Line]
+    let lit: Int?
+    let top: Int
+    let theme: Theme
+
+    static let shown = 3
+    static let lineHeight: CGFloat = 17
+    private static let font = NSFont.systemFont(ofSize: 12)
+
+    static func == (a: SpokenLines, b: SpokenLines) -> Bool {
+        a.lit == b.lit && a.top == b.top && a.theme == b.theme && a.lines == b.lines
+    }
+
+    var body: some View {
+        let n = min(Self.shown, lines.count)
+        // The box is as wide as the row gives and as tall as the lines shown;
+        // the lines lie over it, so their own widths never widen the row (a
+        // narrower window then lays them out again at its width).
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: CGFloat(n) * Self.lineHeight)
+            .overlay(alignment: .topLeading) { column }
+            .clipped()
+            // the light fades from sentence to sentence (Adam, 12/3: "fades across
+            // instead of jumping"), and one curve moves the light and the window,
+            // so a move of both stays one move
+            .animation(.easeInOut(duration: 0.6), value: [lit ?? -1, top])
+    }
+
+    private var column: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines.indices, id: \.self) { i in
+                // Each sentence's piece of a line is drawn once dim and once lit,
+                // and the light is only the lit copy's opacity and its wash's, so no
+                // text is ever re-made while the window moves. Re-made text (one
+                // attributed text per line, or a piece whose colour changed) is
+                // animated by SwiftUI on its own: the wash slid across the line out
+                // of step with the words, and lines drifted over each other in the
+                // slide (all three seen in recordings, 12/3).
+                HStack(spacing: 0) {
+                    ForEach(lines[i].indices, id: \.self) { j in
+                        let r = lines[i][j]
+                        let on = r.sentence == lit
+                        Text(r.text)
+                            .foregroundStyle(lit == nil ? theme.secondary : theme.secondary.opacity(0.85))
+                            .opacity(on ? 0 : 1)
+                            .overlay(alignment: .leading) {
+                                Text(r.text).foregroundStyle(theme.text).opacity(on ? 1 : 0)
+                            }
+                            .font(.system(size: 12))
                             .lineLimit(1)
+                            .fixedSize()
+                            .background(Theme.accent.opacity(on ? 0.22 : 0))
                     }
                 }
-                Spacer(minLength: 4)
-            }
-            .padding(.vertical, grouped ? 2 : 4)
-            .padding(.leading, grouped ? 14 : 7)
-            // One VoiceOver stop per row (title/time/preview used to be three
-            // stops with no state), and the hover-revealed buttons — which do
-            // not exist in the hierarchy until a pointer arrives — are exposed
-            // as custom actions instead, so a VO or keyboard user can play,
-            // mute, or remove without ever hovering. Pixels are untouched.
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(axRowLabel)
-            .accessibilityAction(named: "Play now") { deck.play(item) }
-            .accessibilityAction(named: sessionMuted ? "Unmute this session"
-                                                     : "Mute this session") { deck.toggleSessionMute(item) }
-            .accessibilityAction(named: "Remove from the queue") { deck.removeByHand([item], "Remove Reply") }
-
-            if effHover {
-                Button(action: { deck.play(item) }) {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.accent)
-                }
-                .buttonStyle(.plain)
-                .help("Play now")
-                .hoverHint("Play now")
-                .accessibilityLabel("Play \(item.title) now")
-                muteButton
-                Button(action: { deck.removeByHand([item], "Remove Reply") }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
-                        .foregroundStyle(theme.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Remove")
-                .hoverHint("Remove")
-                .accessibilityLabel("Remove \(item.title) from the queue")
-            } else if sessionMuted && item.state != .done {
-                // muted state stays visible on every unplayed row — that IS
-                // the "which sessions are muted" UI, and clicking it unmutes
-                muteButton
+                .frame(height: Self.lineHeight, alignment: .leading)
             }
         }
-        .padding(.trailing, 12)   // clear of the right edge even with forced scroll bars
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(isCurrent ? Theme.accent.opacity(0.13) : effHover ? theme.hover : .clear))
-        .onHover { inside in
-            hover = inside
-            // the hover buttons vanish with the row highlight, so their
-            // hint can be left stranded — clear it on the way out
-            if !inside, ["Play now", "Remove", "Mute this session", "Unmute this session"]
-                .contains(deck.hint) {
-                deck.hint = ""
-            }
-        }
-        .opacity(item.state == .done && !isCurrent ? 0.42 : 1)
+        .offset(y: -CGFloat(top) * Self.lineHeight)
     }
 
-    private var sessionMuted: Bool { deck.isSessionMuted(item) }
+    // The reply's lines at this width, broken by Core Text with the font the
+    // row draws in, so each line is known and the window can move by whole
+    // lines. Kept per reply and width.
+    private static var cache: [String: [Line]] = [:]
 
-    // spoken row summary: state first, then what it is
-    private var axRowLabel: String {
-        let state: String
-        switch item.state {
-        case .playing: state = "Now playing"
-        case .done:    state = "Played"
-        case .queued:  state = sessionMuted ? "Muted session, will not play"
-                              : isNextUp ? "Next up" : "Queued"
+    static func lines(_ sentences: [ReadSentence], width: CGFloat, key: String) -> [Line] {
+        guard width > 20, !sentences.isEmpty else { return [] }
+        let k = "\(key)|\(Int(width))|\(sentences.count)|\(sentences.first?.text.count ?? 0)"
+        if let c = cache[k] { return c }
+        if cache.count > 40 { cache.removeAll() }
+        // where each sentence starts in the joined text (UTF-16, as Core Text counts)
+        var starts: [Int] = []
+        var joined = ""
+        for s in sentences {
+            starts.append((joined as NSString).length)
+            joined += s.text + " "
         }
-        return "\(state). \(item.title). \(item.preview)"
+        let ns = joined as NSString
+        let attr = NSAttributedString(string: joined, attributes: [.font: font])
+        let ts = CTTypesetterCreateWithAttributedString(attr)
+        var out: [Line] = []
+        var at = 0
+        // a hair narrower than the row, so SwiftUI never needs to wrap or cut a line
+        let w = Double(width) - 2
+        while at < ns.length {
+            var n = CTTypesetterSuggestLineBreak(ts, at, w)
+            if n <= 0 { n = ns.length - at }
+            var line: Line = []
+            var i = at
+            while i < at + n {
+                let si = (starts.lastIndex { $0 <= i }) ?? 0
+                let next = si + 1 < starts.count ? starts[si + 1] : ns.length
+                let end = min(next, at + n)
+                line.append(Run(sentence: si, text: ns.substring(with: NSRange(location: i, length: end - i))))
+                i = end
+            }
+            out.append(line)
+            at += n
+        }
+        cache[k] = out
+        return out
     }
 
-    private var muteButton: some View {
-        Button(action: { deck.toggleSessionMute(item) }) {
-            Image(systemName: sessionMuted ? "speaker.slash.circle.fill" : "speaker.slash.circle")
+    // The first line the window shows. It moves only when the lit sentence
+    // runs past the window, then to the line the sentence starts on, so the
+    // text sits still for as long as it can; a sentence longer than the window
+    // moves on by a line as the voice gets through it. Never past the last
+    // full window, so there is no empty line under the text.
+    static func top(_ lines: [Line], lit: Int?, within: Double, past: Bool) -> Int {
+        let last = max(0, lines.count - shown)
+        guard let lit else { return past ? last : 0 }
+        var first: [Int: Int] = [:], final: [Int: Int] = [:]
+        for (li, line) in lines.enumerated() {
+            for r in line {
+                if first[r.sentence] == nil { first[r.sentence] = li }
+                final[r.sentence] = li
+            }
+        }
+        var top = 0
+        for s in 0...lit {
+            guard let a = first[s], let b = final[s] else { continue }
+            if b > top + shown - 1 {
+                top = a
+                if s == lit, b - a + 1 > shown {
+                    top = a + min(b - a + 1 - shown, max(0, Int(within * Double(b - a + 1)) - 1))
+                }
+            }
+            // a long sentence the voice has finished leaves the window at its end
+            if s < lit, b - a + 1 > shown { top = b - shown + 1 }
+        }
+        return min(top, last)
+    }
+}
+
+extension SpokenLine {
+    // the lit sentence on an accent wash, earlier ones faded, the rest in `plain`
+    static func styled(_ s: [ReadSentence], lit: Int?, theme: Theme,
+                       fadedBefore: Int = 0, plain: Color) -> AttributedString {
+        var out = AttributedString()
+        for (i, x) in s.enumerated() {
+            var a = AttributedString(x.text + " ")
+            if i == lit {
+                a.foregroundColor = theme.text
+                a.backgroundColor = Theme.accent.opacity(0.22)
+            } else if i < fadedBefore || (lit.map { i < $0 } ?? false) {
+                a.foregroundColor = theme.secondary.opacity(0.75)
+            } else {
+                a.foregroundColor = plain
+            }
+            out += a
+        }
+        return out
+    }
+}
+
+// Read along on the Mac: the reply as Claude wrote it (paragraphs, numbered
+// and bulleted lists, headings, code, tables), the sentence being said lit,
+// the text before it dim, the page following the voice. A click on a passage
+// moves the voice there. Until 12/3 the page was the spoken copy cut into
+// threes, so it opened with "everething. [10:43 pm]", list numbers ran into
+// the sentences ("and When it's done: 1. Let the bed cool"), "5." ended a
+// sentence, quoted words came out as " WEDGE ", and a click did nothing
+// (Adam, 12/3: "formatting is weird and clicking text to move playhead to
+// previous point doesn't work"). The parser and the matching of spoken words
+// to the page are the iPhone's own (phone/SpeakyPhone/ReadAlong.swift), so
+// both read along the same way.
+struct ReadWord { let w: String; let s: Double; let e: Double }
+
+// One reply's page and its voice's timings on it, worked out once.
+final class ReadPage {
+    let doc: MDDoc
+    let align: ReadAlignment?
+    init(doc: MDDoc, align: ReadAlignment?) { self.doc = doc; self.align = align }
+
+    private static var cache: [String: ReadPage] = [:]
+
+    static func of(_ item: SpeechItem, duration: Double) -> ReadPage {
+        if let c = cache[item.id] { return c }
+        if cache.count > 30 { cache.removeAll() }
+        var md: String?
+        var words: [ReadWord] = []
+        let manifest = item.audioURL.deletingPathExtension().appendingPathExtension("json")
+        if let d = try? Data(contentsOf: manifest),
+           let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            if let m = o["md"] as? String, !m.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { md = m }
+            for w in (o["words"] as? [[String: Any]]) ?? [] {
+                guard let t = w["w"] as? String, let s = w["s"] as? Double else { continue }
+                words.append(ReadWord(w: t, s: s, e: (w["e"] as? Double) ?? s))
+            }
+        }
+        let spoken = item.text.isEmpty ? item.preview : item.text
+        let doc = MDDoc(markdown: md ?? ReadText.withoutHeading(spoken))
+        if words.isEmpty {
+            // a reply rendered without the warm voice (or before 11/30) has no
+            // timings: its spoken words get times shared out by length
+            guard duration > 0 else { return ReadPage(doc: doc, align: nil) }   // worked out again once the length is known
+            let parts = spoken.split(whereSeparator: \.isWhitespace).map(String.init)
+            let total = Double(max(1, parts.reduce(0) { $0 + $1.count + 1 }))
+            var t = 0.0
+            for p in parts {
+                let d = duration * Double(p.count + 1) / total
+                words.append(ReadWord(w: p, s: t, e: t + d))
+                t += d
+            }
+        }
+        let page = ReadPage(doc: doc, align: words.isEmpty ? nil : ReadAlignment(doc: doc, words: words))
+        cache[item.id] = page
+        return page
+    }
+}
+
+struct ReadAlongText: View {
+    @ObservedObject var deck = Deck.shared
+    let item: SpeechItem
+    let theme: Theme
+
+    var body: some View {
+        MeterReader { m in
+            let live = item.id == deck.shownID
+            let page = ReadPage.of(item, duration: live ? deck.duration : 0)
+            let tok = live ? page.align?.token(at: m.progress) : nil
+            // equatable, keyed by the lit sentence: the meter ticks 30 times a
+            // second, the page redraws only when the light moves (12/3)
+            ReadPageView(page: page, lit: tok.map { ReadPageView.Lit(page.doc.tokens[$0]) },
+                         theme: theme, onTap: { tapped(page, $0) })
+                .equatable()
+        }
+        // a new reply is a new page, from its top, never the last one's place (12/3)
+        .id(item.id)
+        .transition(.opacity)
+    }
+
+    // a click on a passage starts the voice at its first word (any earlier
+    // and the sentence before it is lit until the word comes)
+    private func tapped(_ page: ReadPage, _ block: Int) {
+        guard let t = page.align?.start(ofBlock: block, in: page.doc) else { return }
+        // the reply the iPhone is playing: its voice moves there, as a tap on
+        // the phone's page moves the Mac's (12/4)
+        if deck.followingPhone, item.id == deck.shownID {
+            deck.seek(to: max(0, t))
+            if !deck.shownPlaying { deck.resumePhone() }
+            return
+        }
+        if item.id != deck.currentID { deck.play(item) }
+        deck.seek(to: max(0, t))
+        if !deck.isPlaying { deck.togglePlay() }
+    }
+}
+
+struct ReadPageView: View, Equatable {
+    // where the light is: its block, and the sentence (or table row) in it
+    struct Lit: Equatable {
+        let block: Int
+        let sentence: Range<Int>
+        let row: Int?
+        init(_ t: MDDoc.Token) { block = t.block; sentence = t.sentence; row = t.row }
+    }
+
+    let page: ReadPage
+    let lit: Lit?
+    let theme: Theme
+    let onTap: (Int) -> Void
+    // the top edge fades only once the page has scrolled, so the first line
+    // is never faded (Adam, 12/3: "the fade out at the top of the window is
+    // fading out the very top of the text a little bit")
+    @State private var atTop = true
+    @State private var hovered: Int?
+
+    static func == (a: ReadPageView, b: ReadPageView) -> Bool {
+        a.page === b.page && a.lit == b.lit && a.theme == b.theme
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(page.doc.blocks) { b in
+                        block(b)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // the lit sentence fades in and the last one out (Adam, 12/3)
+                            .contentTransition(.opacity)
+                            .animation(.easeInOut(duration: 0.5), value: lit?.block == b.id ? lit : nil)
+                            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(hovered == b.id && tappable(b) ? theme.hover : .clear)
+                                .padding(-4))
+                            .contentShape(Rectangle())
+                            .onTapGesture { if tappable(b) { onTap(b.id) } }
+                            .onHover { inside in
+                                guard tappable(b) else { return }
+                                hovered = inside ? b.id : (hovered == b.id ? nil : hovered)
+                                if inside { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() }
+                            }
+                            .help(tappable(b) ? "Click to hear this from here" : "")
+                            // the same for VoiceOver: each passage is a button that plays from there
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(tappable(b) ? .isButton : [])
+                            .accessibilityHint(tappable(b) ? "Plays from here" : "")
+                            .accessibilityAction { if tappable(b) { onTap(b.id) } }
+                            .id(b.id)
+                    }
+                }
+                .padding(.vertical, 6)
+                .padding(.leading, 4)
+                .padding(.trailing, 10)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .named("readPage")).minY > -2 } action: { atTop = $0 }
+            }
+            .coordinateSpace(name: "readPage")
+            .scrollIndicators(.hidden)
+            // the text fades out at the top and bottom edges instead of a sharp cut
+            // (Adam, 12/3: "It'd be great if that was just a gentle fade")
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.black.opacity(atTop ? 1 : 0), .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 24)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .black.opacity(0)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 36)
+                }
+                .animation(.easeInOut(duration: 0.25), value: atTop)
+            }
+            .onChange(of: lit?.block) { _, b in
+                guard let b else { return }
+                withAnimation(.easeInOut(duration: 1.2)) { proxy.scrollTo(b, anchor: UnitPoint(x: 0, y: 0.35)) }   // a slow glide, never a jump (12/3)
+            }
+            .onAppear {
+                if let b = lit?.block { proxy.scrollTo(b, anchor: UnitPoint(x: 0, y: 0.35)) }
+            }
+        }
+    }
+
+    // code and rules are never spoken, so a click there has nowhere to go
+    private func tappable(_ b: MDDoc.Block) -> Bool {
+        switch b.kind { case .code, .rule: return false; default: return page.align != nil }
+    }
+
+    // the block's words: the lit sentence on the accent, what was said before it dim
+    private func styled(_ b: MDDoc.Block) -> AttributedString {
+        var a = MDDoc.inline(b.source)
+        let n = a.characters.count
+        func span(_ r: Range<Int>) -> Range<AttributedString.Index>? {
+            let lo = min(max(0, r.lowerBound), n), hi = min(max(lo, r.upperBound), n)
+            guard hi > lo else { return nil }
+            return a.characters.index(a.startIndex, offsetBy: lo)..<a.characters.index(a.startIndex, offsetBy: hi)
+        }
+        guard let lit else { return a }
+        if b.id < lit.block {
+            a.foregroundColor = theme.secondary
+        } else if b.id == lit.block {
+            if let r = span(0..<lit.sentence.lowerBound) { a[r].foregroundColor = theme.secondary }
+            // from the sentence's first letter, not the space before it
+            let chars = Array(a.characters)
+            var lo = lit.sentence.lowerBound
+            while lo < min(lit.sentence.upperBound, chars.count), chars[lo].isWhitespace { lo += 1 }
+            if let r = span(lo..<lit.sentence.upperBound) {
+                a[r].foregroundColor = theme.text
+                a[r].backgroundColor = Theme.accent.opacity(0.22)
+            }
+        }
+        return a
+    }
+
+    @ViewBuilder
+    private func block(_ b: MDDoc.Block) -> some View {
+        switch b.kind {
+        case .heading(let level):
+            Text(styled(b))
+                .font(.system(size: level <= 1 ? 17 : level == 2 ? 15.5 : 14, weight: level <= 1 ? .bold : .semibold))
+                .foregroundStyle(theme.text)
+                .padding(.top, 4)
+        case .paragraph:
+            Text(styled(b))
                 .font(.system(size: 14))
-                .foregroundStyle(theme.secondary)
-        }
-        .buttonStyle(.plain)
-        .help(sessionMuted ? "Unmute this session" : "Mute this session")
-        .hoverHint(sessionMuted ? "Unmute this session" : "Mute this session")
-        .accessibilityLabel(sessionMuted
-            ? "Unmute session \(item.title)" : "Mute session \(item.title)")
-    }
-
-    @ViewBuilder private var statusIcon: some View {
-        switch item.state {
-        case .playing:
-            MeterReader { m in Spark(size: 12, pulse: m.level) }
-        case .queued:
-            // a muted session's dot goes gray — it isn't in line to play
-            Circle()
-                .fill(sessionMuted ? theme.secondary.opacity(0.5)
-                      : isNextUp ? Theme.accent : Theme.accent.opacity(0.45))
-                .frame(width: 7, height: 7)
-        case .done:
-            Image(systemName: "checkmark")
-                .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(theme.secondary)
+                .foregroundStyle(theme.text)
+                .lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
+        case .item(let depth, let marker):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(marker)
+                    .font(marker == "•" ? .system(size: 14, weight: .bold) : .system(size: 14).monospacedDigit())
+                    .foregroundStyle(theme.secondary)
+                    .frame(minWidth: 16, alignment: .trailing)
+                Text(styled(b))
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.text)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(depth) * 20)
+        case .quote:
+            HStack(spacing: 10) {
+                RoundedRectangle(cornerRadius: 1.5).fill(theme.track).frame(width: 3)
+                Text(styled(b))
+                    .font(.system(size: 14))
+                    .foregroundStyle(theme.secondary)
+                    .lineSpacing(4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .code:
+            ScrollView(.horizontal, showsIndicators: false) {
+                Text(b.source)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(theme.text)
+                    .padding(10)
+            }
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.card))
+        case .table:
+            let litRow: Int? = lit?.block == b.id ? lit?.row : nil
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                    ForEach(Array(b.rows.enumerated()), id: \.offset) { r, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                                Text(MDDoc.inline(cell))
+                                    .font(.system(size: 12.5, weight: r == 0 ? .semibold : .regular))
+                                    .foregroundStyle(theme.text)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .background(r == litRow ? Theme.accent.opacity(0.22) : .clear)
+                        if r == 0 { Divider().gridCellUnsizedAxes(.horizontal) }
+                    }
+                }
+                .padding(10)
+            }
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(theme.track))
+        case .rule:
+            Divider().padding(.vertical, 4)
         }
     }
 }
+
+// MARK: - The page, parsed
+
+struct MDDoc {
+    enum Kind: Equatable {
+        case heading(Int)
+        case paragraph
+        case item(depth: Int, marker: String)
+        case quote
+        case code
+        case table
+        case rule
+    }
+
+    struct Block: Identifiable {
+        let id: Int
+        let kind: Kind
+        let source: String          // inline markdown (code: the raw lines)
+        let rows: [[String]]        // tables only: cells as inline markdown
+    }
+
+    // A word on the page that the voice can say: where it sits in its block's
+    // plain text, and which sentence it belongs to.
+    struct Token {
+        let block: Int
+        let row: Int?               // tables: the row (the "sentence")
+        let range: Range<Int>       // character offsets in the plain text (of the cell for tables)
+        let cell: Int?
+        let norm: String
+        var sentence: Range<Int> = 0..<0
+    }
+
+    let blocks: [Block]
+    let tokens: [Token]
+
+    init(markdown: String) {
+        var blocks: [Block] = []
+        var para: [String] = []
+        var code: [String]? = nil
+        var table: [[String]] = []
+        func add(_ k: Kind, _ s: String, rows: [[String]] = []) {
+            blocks.append(Block(id: blocks.count, kind: k, source: s, rows: rows))
+        }
+        func flushPara() {
+            if !para.isEmpty { add(.paragraph, para.joined(separator: " ")); para = [] }
+        }
+        func flushTable() {
+            if !table.isEmpty { add(.table, "", rows: table); table = [] }
+        }
+        for raw in markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let line = raw.replacingOccurrences(of: "\t", with: "    ")
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if code != nil {
+                if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { add(.code, code!.joined(separator: "\n")); code = nil }
+                else { code!.append(line) }
+                continue
+            }
+            if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") { flushPara(); flushTable(); code = []; continue }
+            if trimmed.hasPrefix("|") {
+                flushPara()
+                let cells = trimmed.trimmingCharacters(in: CharacterSet(charactersIn: "|"))
+                    .components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+                // the |---|:--:| line under the header row
+                if !cells.allSatisfy({ $0.allSatisfy { "-: ".contains($0) } }) { table.append(cells) }
+                continue
+            }
+            flushTable()
+            if trimmed.isEmpty { flushPara(); continue }
+            if let m = trimmed.firstMatch(of: #/^(#{1,6})\s+(.*)$/#) {
+                flushPara(); add(.heading(m.1.count), String(m.2)); continue
+            }
+            if trimmed.firstMatch(of: #/^([-*_])(\s*\1){2,}$/#) != nil { flushPara(); add(.rule, ""); continue }
+            let indent = line.prefix { $0 == " " }.count
+            if let m = trimmed.firstMatch(of: #/^[-*+]\s+(.*)$/#) {
+                flushPara(); add(.item(depth: indent / 2, marker: "•"), String(m.1)); continue
+            }
+            if let m = trimmed.firstMatch(of: #/^(\d+)[.)]\s+(.*)$/#) {
+                flushPara(); add(.item(depth: indent / 2, marker: "\(m.1)."), String(m.2)); continue
+            }
+            if let m = trimmed.firstMatch(of: #/^>\s?(.*)$/#) {
+                flushPara(); add(.quote, String(m.1)); continue
+            }
+            // a wrapped line under a list item belongs to it
+            if para.isEmpty, indent >= 2, let last = blocks.last, case .item = last.kind {
+                blocks[blocks.count - 1] = Block(id: last.id, kind: last.kind, source: last.source + " " + trimmed, rows: [])
+                continue
+            }
+            para.append(trimmed)
+        }
+        if let c = code { add(.code, c.joined(separator: "\n")) }
+        flushPara(); flushTable()
+        self.blocks = blocks
+
+        var toks: [Token] = []
+        for b in blocks {
+            switch b.kind {
+            case .code, .rule: continue
+            case .table:
+                for (r, row) in b.rows.enumerated() {
+                    for (c, cell) in row.enumerated() {
+                        let plain = String(MDDoc.inline(cell).characters)
+                        for (range, norm) in MDDoc.words(plain) {
+                            toks.append(Token(block: b.id, row: r, range: range, cell: c, norm: norm))
+                        }
+                    }
+                }
+            default:
+                let plain = String(MDDoc.inline(b.source).characters)
+                let sentences = MDDoc.sentences(plain)
+                for (range, norm) in MDDoc.words(plain) {
+                    var t = Token(block: b.id, row: nil, range: range, cell: nil, norm: norm)
+                    t.sentence = sentences.first { $0.contains(range.lowerBound) } ?? 0..<plain.count
+                    toks.append(t)
+                }
+            }
+        }
+        tokens = toks
+    }
+
+    static func inline(_ s: String) -> AttributedString {
+        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(s)
+    }
+
+    static func normalize<S: StringProtocol>(_ s: S) -> String {
+        String(s.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }.map(Character.init))
+    }
+
+    // words (runs of non-space) as character offsets, with their normal form
+    static func words(_ plain: String) -> [(Range<Int>, String)] {
+        var out: [(Range<Int>, String)] = []
+        var start: Int? = nil
+        var i = 0
+        var buf = ""
+        for ch in plain {
+            if ch.isWhitespace {
+                if let s = start { let n = normalize(buf); if !n.isEmpty { out.append((s..<i, n)) } }
+                start = nil; buf = ""
+            } else {
+                if start == nil { start = i }
+                buf.append(ch)
+            }
+            i += 1
+        }
+        if let s = start { let n = normalize(buf); if !n.isEmpty { out.append((s..<i, n)) } }
+        return out
+    }
+
+    // sentence spans: up to and including . ! ? (and the space after)
+    static func sentences(_ plain: String) -> [Range<Int>] {
+        var out: [Range<Int>] = []
+        let chars = Array(plain)
+        var start = 0
+        var i = 0
+        while i < chars.count {
+            if ".!?".contains(chars[i]), i + 1 == chars.count || chars[i + 1].isWhitespace {
+                out.append(start..<(i + 1))
+                start = i + 1
+            }
+            i += 1
+        }
+        if start < chars.count { out.append(start..<chars.count) }
+        return out
+    }
+}
+
+// MARK: - Spoken words matched to the page
+
+struct ReadAlignment {
+    let starts: [Double]        // each matched spoken word's start, ascending
+    let tokenIndex: [Int]       // the page token it lit
+    let headingEnd: Double      // the spoken heading (title and time) lasts until here; 0 when none
+
+    init(doc: MDDoc, words: [ReadWord]) {
+        var starts: [Double] = []
+        var idx: [Int] = []
+        var p = 0
+        let toks = doc.tokens
+        // The voice opens with a heading the page doesn't show: "frilms web. [12:43 am]".
+        // Left in, its words matched the page further on ("Frilms" in "Me and My Frilms"), and
+        // every later word could only match after that, so the light ran a paragraph or more
+        // ahead of the voice: on 12/1, 13 of the last 40 replies matched under a tenth of their
+        // words. Start after the time ("[12:50", "am", and a "]" when the timings keep one).
+        var spoken = words[...]
+        if let open = words.prefix(10).firstIndex(where: { $0.w.hasPrefix("[") }),
+           var close = words[open...].prefix(4).firstIndex(where: {
+               $0.w.hasSuffix("]") || ["am", "pm"].contains(MDDoc.normalize($0.w)) }) {
+            if close + 1 < words.count, words[close + 1].w == "]" { close += 1 }
+            spoken = words[(close + 1)...]
+            headingEnd = spoken.first?.s ?? words[close].e
+        } else {
+            headingEnd = 0
+        }
+        // Every spoken word against every page word at once (a sequence alignment, the
+        // most matches in order), instead of each word grabbing the next match up to 40
+        // words ahead: on 12/3 a list number ("2.") matched the "2" in "7 x 2 in" further
+        // on, every later word could only match after it, and the light ran a paragraph
+        // ahead of the voice (Adam: "they start jumping way ahead of time. That needs to be
+        // super solid"). An exact match scores 4, a part-word match 2 (top-left / left),
+        // and skipping a word on either side costs nothing, so a spoken word that is not
+        // on the page (a list number, a time) is skipped instead of pulling the light on.
+        let sp = spoken.compactMap { w -> (norm: String, s: Double)? in
+            let n = MDDoc.normalize(w.w)
+            return n.isEmpty ? nil : (n, w.s)
+        }
+        let n = sp.count, m = toks.count
+        if n > 0, m > 0, n * m <= 12_000_000 {
+            func sim(_ a: String, _ b: String) -> Int32 {
+                if a == b { return 4 }
+                if a.count >= 3, b.count >= 3, a.contains(b) || b.contains(a) { return 2 }
+                return 0
+            }
+            // back: 1 diagonal (matched), 2 up (spoken word skipped), 3 left (page word skipped)
+            var back = [UInt8](repeating: 0, count: (n + 1) * (m + 1))
+            var prev = [Int32](repeating: 0, count: m + 1)
+            var cur = [Int32](repeating: 0, count: m + 1)
+            for j in 1...m { back[j] = 3 }
+            for i in 1...n {
+                cur[0] = 0
+                back[i * (m + 1)] = 2
+                let a = sp[i - 1].norm
+                for j in 1...m {
+                    var best = prev[j], dir: UInt8 = 2
+                    if cur[j - 1] > best { best = cur[j - 1]; dir = 3 }
+                    let sc = sim(a, toks[j - 1].norm)
+                    if sc > 0, prev[j - 1] + sc >= best { best = prev[j - 1] + sc; dir = 1 }
+                    cur[j] = best
+                    back[i * (m + 1) + j] = dir
+                }
+                swap(&prev, &cur)
+            }
+            var i = n, j = m
+            var pairs: [(Double, Int)] = []
+            while i > 0, j > 0 {
+                switch back[i * (m + 1) + j] {
+                case 1: pairs.append((sp[i - 1].s, j - 1)); i -= 1; j -= 1
+                case 2: i -= 1
+                default: j -= 1
+                }
+            }
+            for (t, k) in pairs.reversed() { starts.append(t); idx.append(k) }
+        } else {
+            // a reply too long to align whole (over 12 million pairs): the old forward match
+            for w in spoken {
+                let sw = MDDoc.normalize(w.w)
+                guard !sw.isEmpty, p < toks.count else { continue }
+                let end = min(p + 40, toks.count)
+                var hit: Int? = nil
+                for j in p..<end where toks[j].norm == sw { hit = j; break }
+                guard let j = hit else { continue }
+                starts.append(w.s)
+                idx.append(j)
+                p = j + 1
+            }
+        }
+        self.starts = starts
+        tokenIndex = idx
+    }
+
+    // the page token being spoken at time t, if any
+    func token(at t: Double) -> Int? {
+        var lo = 0, hi = starts.count - 1, ans: Int? = nil
+        while lo <= hi {
+            let mid = (lo + hi) / 2
+            if starts[mid] <= t { ans = mid; lo = mid + 1 } else { hi = mid - 1 }
+        }
+        return ans.map { tokenIndex[$0] }
+    }
+
+    // the time the first matched word of a block is spoken
+    func start(ofBlock b: Int, in doc: MDDoc) -> Double? {
+        for (k, ti) in tokenIndex.enumerated() where doc.tokens[ti].block == b { return starts[k] }
+        return nil
+    }
+}
+
 
 // MARK: - Updater (public-mirror release channel)
 //
@@ -3940,22 +6138,13 @@ struct MiniDeckView: View {
         let cardW: CGFloat = 264
         VStack(spacing: 8) {
             HStack(spacing: 7) {
-                // hide until the next reply: top left, where a Mac window's
-                // close is (Adam, 11/22); expand stays top right
-                Button(action: { PlayerVisibility.hideUntilNextReply() }) {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(theme.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .noWindowDrag()
-                .help("Hide until the next reply. Right-click for more")
-                .accessibilityLabel("Hide the mini player until the next reply")
-                .padding(.leading, -4)
+                // hide until the next reply, then expand, side by side at the
+                // top left: the full deck's pair in the same spot (Adam, 12/3).
+                // No pin (Adam picked option A, 11/22): a mini player you open
+                // stays up anyway, and Always is in the right-click menu.
+                WindowPair(theme: theme, full: false)
                 MeterReader { m in Spark(size: 12, pulse: deck.isPlaying ? m.level : 0) }
-                Text(deck.current?.title ?? "SpeakySpeak")
+                Text(deck.shown?.title ?? "SpeakySpeak")
                     .font(.system(size: 12, weight: .semibold, design: .serif))
                     .foregroundStyle(theme.text)
                     .lineLimit(1)
@@ -3966,7 +6155,7 @@ struct MiniDeckView: View {
                 // WHAT is being read beats knowing where it sits in a queue.
                 // The counter still lives on the popover's now-playing card.
                 let waiting = deck.micWaitName.map { "Mic: \($0)" }
-                if let line = waiting ?? deck.current?.preview, !line.isEmpty {
+                if let line = waiting ?? deck.shown?.preview, !line.isEmpty {
                     Text("· \(line)")
                         .font(.system(size: 10))
                         // Deliberately stronger than the palette's secondary,
@@ -3986,23 +6175,6 @@ struct MiniDeckView: View {
                 } else {
                     Spacer(minLength: 0)
                 }
-                // No pin (Adam picked option A, 11/22): a mini player you open
-                // stays up anyway, and Always is in the right-click menu.
-                // grow into the full deck: a window you drag, resize and keep open
-                Button(action: {
-                    NotificationCenter.default.post(name: .speakyPopOut,
-                                                    object: MiniHUDController.shared.frameValue)
-                }) {
-                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(theme.secondary)
-                        .frame(width: 16, height: 16)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .noWindowDrag()
-                .help("Open the full deck: the list, and a window you can move and resize")
-                .accessibilityLabel("Open the full deck")
             }
             HStack(spacing: 0) {
                 // far left: restart this reply, then step back to the previous one
@@ -4018,10 +6190,10 @@ struct MiniDeckView: View {
                         ZStack {
                             Circle().fill(LinearGradient(colors: [Theme.accent, Theme.accentDeep],
                                                          startPoint: .top, endPoint: .bottom))
-                            Image(systemName: deck.isPlaying ? "pause.fill" : "play.fill")
+                            Image(systemName: deck.shownPlaying ? "pause.fill" : "play.fill")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(.white)
-                                .offset(x: deck.isPlaying ? 0 : 1)
+                                .offset(x: deck.shownPlaying ? 0 : 1)
                         }
                         .frame(width: 32, height: 32)
                         .modifier(LevelScale())
@@ -4029,15 +6201,15 @@ struct MiniDeckView: View {
                     }
                     .buttonStyle(.plain)
                     .noWindowDrag()
-                    .help(deck.isPlaying ? "Pause" : "Play")
-                    .accessibilityLabel(deck.isPlaying ? "Pause" : "Play")
+                    .help(deck.shownPlaying ? "Pause" : "Play")
+                    .accessibilityLabel(deck.shownPlaying ? "Pause" : "Play")
                     miniButton("goforward.10", theme) { deck.skip(10) }
                 }
                 Spacer(minLength: 4)
                 // far right: skip to the next reply (stop this one)
                 miniButton("forward.end.fill", theme) { deck.playNext() }
-                    .disabled(!deck.isPlaying && !deck.hasQueued)
-                    .opacity(!deck.isPlaying && !deck.hasQueued ? 0.35 : 1)
+                    .disabled(!deck.shownPlaying && !deck.hasQueued)
+                    .opacity(!deck.shownPlaying && !deck.hasQueued ? 0.35 : 1)
             }
             .padding(.horizontal, 2)
             miniProgress(theme)
@@ -4189,21 +6361,21 @@ struct MiniDeckView: View {
 //     point of the card, even directly over a NoWindowDrag marker
 //   • a mouse-down dispatched at the card background is DELIVERED to it rather
 //     than being taken for a window drag
-// So the drag is ours now: same feel, one code path on every macOS, nothing for
-// the next OS to take away. isMovableByWindowBackground stays on — where AppKit
+// So the view starts the drag itself (below). isMovableByWindowBackground stays on — where AppKit
 // does run the drag it never delivers the mouse-down, so the two can never both
 // move the panel.
 // Covered by tests/run-panel-drag-test.sh, which extracts the block below.
 // <<<panel-drag
-// Where the pointer is, in SCREEN coordinates, read fresh. The drag never
-// converts an event's locationInWindow back to the screen: that point is
-// relative to where the panel was when the event was made, and by the time it
-// is handled the last setFrameOrigin has already moved the panel, so the
-// conversion lands off by the last step and the panel chases its own motion:
-// it jittered under the pointer (Adam, 11/30: "the mini player is jittery when
-// dragged"; the full deck had the same bug, fixed 11/29 in WindowDragArea).
-// A var only so tests/run-panel-drag-test.sh can stand in for the real cursor.
-var panelDragCursor: () -> NSPoint = { NSEvent.mouseLocation }
+// Once the pointer has moved past a click's shiver, the drag is handed to the
+// window server (performDrag), as the full deck's is: smooth however busy the
+// app is, with the system's own resistance at screen and window edges (Adam,
+// 12/3: "It's better for the big window ... apply it to the mini window").
+// Until then the press is SwiftUI's, so every click still lands. Before 12/3
+// the drag was ours, setFrameOrigin per mouse move (it fixed the 11/30 jitter
+// but stuttered when the app was busy and never snapped).
+// A var only so tests/run-panel-drag-test.sh can see the hand-off: a synthetic
+// event cannot drive a window-server drag.
+var panelWindowDrag: (NSWindow, NSEvent) -> Void = { w, e in w.performDrag(with: e) }
 
 final class ClickThroughHostingView<V: View>: NSHostingView<V> {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -4211,34 +6383,35 @@ final class ClickThroughHostingView<V: View>: NSHostingView<V> {
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
     private var grabScreen: NSPoint?     // cursor in screen coords at mouse-down
-    private var grabOrigin: NSPoint = .zero
-    private var moving = false
+    private var handedOff = false
 
     override func mouseDown(with event: NSEvent) {
-        moving = false
+        handedOff = false
         grabScreen = nil
         if let w = window, w.isMovableByWindowBackground,
            !vetoesDrag(at: convert(event.locationInWindow, from: nil)) {
-            grabScreen = panelDragCursor()
-            grabOrigin = w.frame.origin
+            grabScreen = w.convertPoint(toScreen: event.locationInWindow)
         }
         super.mouseDown(with: event)   // SwiftUI still gets every click
     }
 
     override func mouseDragged(with event: NSEvent) {
-        super.mouseDragged(with: event)
-        guard let grab = grabScreen, let w = window else { return }
-        let now = panelDragCursor()   // see panelDragCursor: never the event's point
+        guard let grab = grabScreen, let w = window, !handedOff else {
+            super.mouseDragged(with: event)
+            return
+        }
+        let now = w.convertPoint(toScreen: event.locationInWindow)   // the window has not moved yet
         let dx = now.x - grab.x, dy = now.y - grab.y
         // a click with a shiver in it stays a click
-        if !moving && (dx * dx + dy * dy) < 9 { return }
-        moving = true
-        w.setFrameOrigin(NSPoint(x: grabOrigin.x + dx, y: grabOrigin.y + dy))
+        if (dx * dx + dy * dy) < 9 { super.mouseDragged(with: event); return }
+        handedOff = true
+        grabScreen = nil
+        panelWindowDrag(w, event)
     }
 
     override func mouseUp(with event: NSEvent) {
         grabScreen = nil
-        moving = false
+        handedOff = false
         super.mouseUp(with: event)
     }
 
@@ -4512,12 +6685,12 @@ final class MiniHUDController: ObservableObject {
 
     /// Put the card's top-centre at `p` (the full deck's, as it closes), and
     /// keep that as the user's spot. Returns where the card will be.
-    /// The same with the card's top-right corner at `p` (the full deck's
+    /// The same with the card's top-left corner at `p` (the full deck's
     /// collapse button, as it shrinks back: PopOutController.anchorShift).
-    func moveCard(topRight p: NSPoint, near: NSRect) -> NSRect? {
+    func moveCard(topLeft p: NSPoint, near: NSRect) -> NSRect? {
         guard let size = cardPanelSize() else { return nil }
-        // the panel's corner is the card's plus the 18pt bloom margin
-        return moveCard(topCentre: NSPoint(x: p.x + 18 - size.width / 2, y: p.y), near: near)
+        // the panel's corner is the card's less the 18pt bloom margin
+        return moveCard(topCentre: NSPoint(x: p.x - 18 + size.width / 2, y: p.y), near: near)
     }
 
     private func cardPanelSize() -> NSSize? {
@@ -5760,6 +7933,16 @@ final class SettingsStore: ObservableObject {
     // by the hook at render time, so it applies from the next reply on.
     @Published var nameFirst: Bool = false          { didSet { guard !loading else { return }; setFlag("speak-name-first", present: nameFirst) } }
     @Published var hudVisibility: HUDVisibility = .whileSpeaking { didSet { guard !loading, demoScene == nil else { return }; UserDefaults.standard.set(hudVisibility.rawValue, forKey: "hudVisibility") } }
+    // The full deck floats above other windows unless this is off (Adam, 12/3:
+    // "it starts by default keeping on top of other windows, but maybe we
+    // should make it so you can uncheck that"). The mini player always floats.
+    @Published var keepOnTop: Bool = true {
+        didSet {
+            guard !loading, demoScene == nil else { return }
+            UserDefaults.standard.set(keepOnTop, forKey: "keepOnTop")
+            PopOutController.shared.applyLevel()
+        }
+    }
     // Claude usage, status and version along the bottom of the deck. Off by
     // default: it reads the user's Claude Code sign-in (see ClaudeWatch).
     @Published var claudeChin: Bool = false {
@@ -5812,6 +7995,7 @@ final class SettingsStore: ObservableObject {
         loading = true
         hudVisibility = UserDefaults.standard.string(forKey: "hudVisibility").flatMap(HUDVisibility.init) ?? .whileSpeaking
         claudeChin = UserDefaults.standard.bool(forKey: "claudeChin")
+        keepOnTop = UserDefaults.standard.object(forKey: "keepOnTop") as? Bool ?? true
         pauseForMic = UserDefaults.standard.object(forKey: "pauseForMic") as? Bool ?? true
         loading = false
         reload()
@@ -6336,6 +8520,8 @@ struct SettingsView: View {
                 Picker("Mini player comes up", selection: $settings.hudVisibility) {
                     ForEach(HUDVisibility.allCases) { Text($0.label).tag($0) }
                 }
+                Toggle("Keep the full deck on top", isOn: $settings.keepOnTop)
+                    .help("The full deck stays above other windows. Off: it goes behind the app you click, like any window.")
                 Toggle("Show Claude usage and status", isOn: $settings.claudeChin)
                     .help("Your plan usage, status.claude.com and your Claude Code version along the bottom of the players. It uses your Claude Code sign-in to ask Anthropic for your usage every 5 minutes.")
             }
@@ -6992,6 +9178,11 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     /// The user just moved or resized the deck (or it opened where they asked).
+    /// Settings ▸ Player ▸ Keep the full deck on top.
+    func applyLevel() {
+        window?.level = SettingsStore.shared.keepOnTop ? .floating : .normal
+    }
+
     func userPlaced() {
         guard let w = window, w.isVisible else { return }
         memory.remember(folded(w.frame))
@@ -7066,7 +9257,7 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         }
         w.isReleasedWhenClosed = false
         w.delegate = self
-        w.level = .floating
+        w.level = SettingsStore.shared.keepOnTop ? .floating : .normal
         w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window = w
         w.setContentSize(NSSize(width: 400, height: 640))
@@ -7096,13 +9287,14 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         // to its old spot"), anchored on the size button (Adam, 11/22 later:
         // "whenever it grows or shrinks, it could let that icon be the anchor
         // point"): the window keeps its size but opens with its collapse
-        // button exactly where the mini player's expand button was, so it
-        // grows left and down from under the pointer, and the shrink comes
-        // back up and right into the same spot (windowShouldClose). Clicking
-        // the button again and again never moves it.
+        // button exactly where the mini player's expand button was. Since
+        // 12/3 both sit at the top left (WindowPair), so it grows right and
+        // down from under the pointer, and the shrink comes back up and left
+        // into the same spot (windowShouldClose). Clicking the button again
+        // and again never moves it.
         if let r = home ?? source, !wasOpen {
-            w.setFrameOrigin(Self.origin(topRight: NSPoint(x: r.maxX + Self.anchorShift.x,
-                                                           y: r.maxY + Self.anchorShift.y),
+            w.setFrameOrigin(Self.origin(topLeft: NSPoint(x: r.minX + Self.anchorShift.x,
+                                                          y: r.maxY + Self.anchorShift.y),
                                          size: w.frame.size, near: r))
         } else if !placed {
             w.center()
@@ -7181,21 +9373,23 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         w.setFrameOrigin(NSPoint(x: w.frame.minX + dx, y: w.frame.minY))
     }
 
+    /// The deck's top-left corner minus the mini player's card's, so the
+    /// collapse button lands on the expand button (12/3, both at the top left
+    /// in WindowPair): the mini's expand sits 43pt in and 19pt down from its
+    /// card's corner (16pt padding, less 4, plus the 16pt hide button, 7pt
+    /// spacing and half its own 16pt frame; 11pt plus 8), the deck's collapse
+    /// 43 and 22 (14pt padding, less 4, plus 20, 3 and half of 20; 12pt plus
+    /// half of 20). Checked with demo scene "sizes", which logs both frames.
+    static let anchorShift = NSPoint(x: 0, y: 3)
+
+    /// Bottom-left origin for a frame of `size` whose top-left corner sits at
+    /// `p`, clamped onto the visible part of the screen `near` is on.
+    static func origin(topLeft p: NSPoint, size: NSSize, near: NSRect) -> NSPoint {
+        origin(topCentre: NSPoint(x: p.x + size.width / 2, y: p.y), size: size, near: near)
+    }
+
     /// Bottom-left origin for a frame of `size` whose top-centre sits at `p`,
     /// clamped onto the visible part of the screen `near` is on.
-    /// The deck's top-right corner minus the mini player's card's, so the
-    /// collapse button lands on the expand button: the mini's expand sits
-    /// 24pt in and 19pt down from its card's corner (16pt padding plus half
-    /// its 16pt frame; 11pt plus 8), the deck's collapse 26 and 22 (14pt
-    /// padding plus half of 24; 12pt plus half of 20). Measured, not just
-    /// computed: demo scene "anchor" logs both buttons' screen spots.
-    static let anchorShift = NSPoint(x: 2, y: 3)
-
-    /// Bottom-left origin for a frame of `size` whose top-right corner sits at
-    /// `p`, clamped onto the visible part of the screen `near` is on.
-    static func origin(topRight p: NSPoint, size: NSSize, near: NSRect) -> NSPoint {
-        origin(topCentre: NSPoint(x: p.x - size.width / 2, y: p.y), size: size, near: near)
-    }
 
     static func origin(topCentre p: NSPoint, size: NSSize, near: NSRect) -> NSPoint {
         let screen = NSScreen.screens.first(where: { $0.frame.contains(p) })
@@ -7250,7 +9444,7 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
         var src = src
         let scr = { (r: NSRect) in NSScreen.screens.first { $0.frame.contains(NSPoint(x: r.midX, y: r.maxY - 1)) } }
         if let a = scr(src), let b = scr(end), a != b {
-            src = NSRect(x: end.maxX - Self.anchorShift.x - 264, y: end.maxY - Self.anchorShift.y - 60, width: 264, height: 60)
+            src = NSRect(x: end.minX - Self.anchorShift.x, y: end.maxY - Self.anchorShift.y - 60, width: 264, height: 60)
         }
         let p = makeMorph(at: src)
         w.alphaValue = 0
@@ -7301,8 +9495,8 @@ final class PopOutController: NSObject, ObservableObject, NSWindowDelegate {
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         if closingForReal { return true }
         let f = sender.frame
-        let card = MiniHUDController.shared.moveCard(topRight: NSPoint(x: f.maxX - Self.anchorShift.x,
-                                                                        y: f.maxY - Self.anchorShift.y), near: f)
+        let card = MiniHUDController.shared.moveCard(topLeft: NSPoint(x: f.minX - Self.anchorShift.x,
+                                                                       y: f.maxY - Self.anchorShift.y), near: f)
         guard collapsing else {
             MiniHUDController.shared.dismiss()   // nothing pops up as the deck goes
             return true
@@ -7408,6 +9602,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if demoScene == nil { MicWatch.shared.start() }
         if demoScene != nil, ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_DARK"] == "1" {
             NSApp.appearance = NSAppearance(named: .darkAqua)
+        } else if demoScene != nil, ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_DARK"] == "0" {
+            NSApp.appearance = NSAppearance(named: .aqua)   // light, whatever the Mac is set to
         }
         // ⌘Z / ⇧⌘Z undo and redo the deck's removals (Deck.removeByHand). An
         // accessory app has no Edit menu to carry them, so a key monitor does;
@@ -7590,6 +9786,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     .split(separator: "x").compactMap { Double($0) }
                 if wh.count == 2, let w = po.window {
                     w.setContentSize(NSSize(width: wh[0], height: wh[1]))
+                }
+            }
+            // SPEAKYSPEAK_DEMO_MENU=1: a click on the header's ⋯, so a still shows the menu
+            if ProcessInfo.processInfo.environment["SPEAKYSPEAK_DEMO_MENU"] == "1" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    guard let w = PopOutController.shared.window else { return }
+                    let at = NSPoint(x: w.frame.width - 26, y: w.frame.height - 22)
+                    for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let e = NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                      windowNumber: w.windowNumber, context: nil, eventNumber: 0,
+                                                      clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1) { NSApp.sendEvent(e) }
+                    }
                 }
             }
         }

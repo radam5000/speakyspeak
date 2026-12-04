@@ -9,7 +9,7 @@ Install instructions are in [INSTALL.md](INSTALL.md), and [speakyspeak.com/howto
 - [Timestamps in your replies](#timestamps-in-your-replies)
 - [A suggested way to work](#a-suggested-way-to-work)
 - [Every setting, explained](#every-setting-explained)
-- [The sort menu](#the-sort-menu)
+- [The ⋯ menu](#the--menu)
 - [Plain text knobs](#plain-text-knobs)
 - [Changing it yourself](#changing-it-yourself)
 - [When something seems wrong](#when-something-seems-wrong)
@@ -32,7 +32,7 @@ A few things sit around that loop:
 - **Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, an ↑ appears next to the menu-bar icon and Settings ▸ About has an Update button. It pulls the new version into the folder you installed from, rebuilds and relaunches in about a minute, and keeps any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). A reply you paused stays paused through the relaunch, at the same spot, so an update never starts talking by itself.
 - **Two Macs, one pair of AirPods.** Put the other Mac's Tailscale address in `~/.claude/speak-peer` on each. Before one starts a reply by itself, it asks the other whether it is speaking and waits its turn; if both want to start at the same moment, one goes first. This needs Tailscale running on both Macs: if one can't reach the other, each speaks as if it were alone.
 
-- **Your iPhone (in testing, not released yet).** With your iPhone's Tailscale address in `~/.claude/speak-phone`, the app answers that phone, and only that phone, over Tailscale: the SpeakySpeak iPhone app shows the deck, controls it, and with "Play on iPhone" plays the replies itself while this Mac queues silently. The deck then says "Playing on the iPhone" with a Play here button to take it back, and any play on the Mac takes it back too. No file means none of this runs.
+- **Your iPhone (in testing, not released yet).** With your iPhone's Tailscale address in `~/.claude/speak-phone`, the app answers that phone, and only that phone, over Tailscale: the SpeakySpeak iPhone app shows every reply of the last 7 days, newest on top, heard ones dimmed, controls the deck, and with "Play on iPhone" plays the replies itself while this Mac queues silently. Heard, not heard and removed stay the same on both. The sound follows the play button: press play on the iPhone and the replies play there while this Mac goes quiet; press play on this Mac (or click a reply) and they come back here, from the same word. Pause only pauses, so the iPhone can sit beside you showing the text while the Mac plays. The header pill says where replies play. No file means none of this runs.
 
 What leaves your Mac: the daily update check, and, only if you turn on the Claude strip, the usage, status and Claude Code version checks. If you set up `speak-phone`, your replies go to your own iPhone over your own Tailscale network. The app sends nothing about you or your replies anywhere else.
 
@@ -43,11 +43,22 @@ There is one player. It is either small (the mini player) or big (the full deck,
 | Control | What it does |
 | --- | --- |
 | **The menu-bar icon** | Shows or hides the player, at the size you last used. |
-| **The two arrows, top right** | Switch size. The full deck grows left and down from that corner and shrinks back into it, so the button stays under your pointer. |
 | **The X, top left** | Puts the player away until the next reply. ⌘W does the same on the full deck. |
+| **The two arrows, beside the X** | Switch size. Both players have the X and the arrows side by side at the top left. The full deck grows right and down from that corner and shrinks back into it, so the arrows stay under your pointer. |
 | **Right-click** on the player or the icon | **Hide until the next reply**, and **Mini player comes up**: With each reply, Always, or Only when I open it. |
 
 Move the mini player by dragging it anywhere, and the full deck by its top row; resize the full deck from any edge. It floats on top until you put it away. A player you open yourself stays up, playing or not.
+
+The full deck is the list of replies, and the list is the player. It is laid out like the iPhone app, top to bottom:
+
+- **The header**: the X and the size arrows at the left, the name in the middle (it steps aside when the window is narrow), then where replies play (**On the iPhone** while the iPhone plays them, click to bring them back to this Mac; **On the Mac** while the iPhone app is open, click to send them there) and the **⋯** menu.
+- **The list**: one column, every reply in time order, newest on top. Nothing moves when a reply has been heard. A filled dot means not heard, a hollow dot means heard. A thin line joins replies from the same session that sit next to each other, and each session has its own soft colour. At each row's right, in grey: when the reply was written and how long it plays ("12:05 PM · 2:31"). **NEXT** marks the reply that plays after this one. Click a row to play it now.
+- **The open row**: the reply being spoken is open right where it sits in the list, tinted, with a pulsing dot. Its text stays still and the sentence being spoken is lit, with the sentences around it dimmed. The row is as tall as the reply, up to three lines; when the voice gets past the third line, the text slides up. With nothing playing, the last reply played stays open, unlit, so you keep your place.
+- **Read along**: the open row is a card lifted off the page. Click it, or swipe from right to left with two fingers on the trackpad, and the list slides away to the left while the card slides over the window with the whole reply, laid out as Claude wrote it (lists, headings, code), the spoken sentence lit and the page following the voice. Click any passage to hear the reply from there. The page fills the window but for a thin edge at the left, where the card stays as a thin sliver, one piece with the page; an arrow in the page's left margin, at the card's height, leads back: click the arrow (or the edge), or swipe from left to right with two fingers, and it all slides back. For a session with Remote Control on, a small **Open in Claude** sits at the page's bottom right. While the page is out, the line over the buttons says what plays next; in the list, how many replies wait shows at the list's bottom right.
+- **Muting a session**: **⋯ ▸ Read aloud** lists every session in the list, ticked while it is read aloud; choose one to mute it or read it aloud again. Right-click a row or a session's header for **Mute this session** too. A muted session folds to one line, for example "markemark · muted · 6 replies", with an **Unmute** button.
+- **The bar at the bottom**: "Next:" names the reply that plays after this one, and the right side counts the replies still to play ("3 waiting"). Under it are the scrubber with its times, then one row: speed, back, 10 seconds back, play or pause, 10 seconds ahead, skip, and volume.
+
+Newer replies land on top, so your place moves down the window. The list scrolls gently to keep the open row in view. If you have scrolled away yourself it stays where you put it: a **You are here** button brings you back, and an "n newer above" note counts replies that landed out of sight.
 
 ## When you talk
 
@@ -71,7 +82,7 @@ Two changes, about five minutes, and they matter more than anything else in this
 
 If you run more than one Claude Code session, replies pile up while you're away. Ten minutes later you're listening to a queue and every reply sounds equally current, when some of them are half an hour old.
 
-SpeakySpeak does this for you: every spoken reply opens with the time it finished, "three forty-two p m", so a backlog is legible by ear. The same time shows in the mini player and in each row of the queue. Nothing to set up.
+SpeakySpeak does this for you: every spoken reply opens with the time it finished, "three forty-two p m", so a backlog is legible by ear. The same time shows, once, at the right of each row of the queue (with how long the reply plays) and in the mini player; it is not printed again in the reply's text. Nothing to set up.
 
 If you added the old `CLAUDE.md` rule that had Claude open each reply with `[H:MM am/pm]`, you can take it out. It still works (a reply that already opens with a time is not stamped twice), it just costs Claude a `date` call every reply.
 
@@ -105,15 +116,15 @@ defaults write com.googlecode.iterm2 RemoveAddTabButton -bool true   # the optio
 
 **Start long runs, then walk away.** Set Read replies to "As it works, skipping short lines" and you'll hear the steps that matter without hearing "Let me check that."
 
-**Clear the list before you walk away.** While you're at the computer reading everything as it lands, pause playback. When you kick off runs and leave, clear the list first (the trash on the Up next line, or the sweep for just the played ones): once you've read everything there's no harm in it, and every reply you hear after that is news, not backlog.
+**Clear the list before you walk away.** While you're at the computer reading everything as it lands, pause playback. When you kick off runs and leave, clear the list first (**⋯ ▸ Delete all**, or **Clear played** for just the played ones): once you've read everything there's no harm in it, and every reply you hear after that is news, not backlog.
 
-**Group by session when several are running.** Sort menu ▸ Group by ▸ Session, and Order by ▸ Oldest first. Each session's replies then play as one run, in the order they happened, instead of all the sessions interleaved newest first. See [the sort menu](#the-sort-menu).
+**Group by session when several are running.** **⋯ ▸ Group by session ▸ By session**, and **Play next ▸ Oldest reply**. Each session's replies then play as one run, in the order they happened, instead of all the sessions interleaved newest first. See [the ⋯ menu](#the--menu).
 
 **Two Macs? Give each one a different voice.** Settings ▸ Voice on each machine. You'll know which Mac is talking without looking. If both drive the same AirPods, put the other Mac's Tailscale IP in `~/.claude/speak-peer` on each and they'll take turns instead of cutting each other off.
 
 ## Every setting, explained
 
-Open Settings from the gear on the full deck's "Up next" line, or right-click the menu-bar icon.
+Open Settings from **⋯ ▸ Settings…** on the full deck, or right-click the menu-bar icon.
 
 ### Speech
 
@@ -128,13 +139,14 @@ Open Settings from the gear on the full deck's "Up next" line, or right-click th
 
 ### Playback
 
-Speed, volume and mute live on the full deck itself, not in Settings: the speaker icon mutes, the slider sets volume, and the pill next to it cycles speed from 0.8× to 2×. Every reply is loudness-normalized before it plays, so 100% is normal speech level and replies match each other. All three persist across restarts.
+Speed, volume and mute live on the full deck's bottom bar, not in Settings: the pill at the left end opens a menu of speeds from 0.8× to 2×, and the speaker at the right end opens **Mute** and the volume slider. Every reply is loudness-normalized before it plays, so 100% is normal speech level and replies match each other. All three persist across restarts.
 
 ### Player
 
 | Setting | What it does |
 | --- | --- |
 | **Mini player comes up** | When the mini player appears on its own. **With each reply** appears with a reply and fades after. **Always** keeps it on screen. **Only when I open it** never pops it up: open it from the menu-bar icon. A mini player you open yourself stays until you put it away, in every mode. Drag it anywhere and it stays there. The same choice is in the right-click menu of the mini player, the full deck and the menu-bar icon. |
+| **Keep the full deck on top** | On by default: the full deck stays above your other windows. Turn it off and it goes behind the app you click, like any other window. The mini player always stays on top. |
 | **Show Claude usage and status** | Off by default. Turns on the Claude strip: usage dials, status dots and your Claude Code version along the bottom of the deck and the mini player. It uses your Claude Code sign-in to ask Anthropic for your usage. See [How SpeakySpeak works](#how-speakyspeak-works). |
 
 The players have one look: a solid card in the app's terracotta, light or dark with your Mac.
@@ -149,16 +161,11 @@ The players have one look: a solid card in the app's terracotta, light or dark w
 
 ### Controls on the full deck
 
-The row above the queue, on the "Up next" line. Hovering any of them replaces the label with what it does.
+Everything that isn't a play button is in the **⋯** menu at the top: play order, where played replies go, grouping, which sessions are read aloud, Mark all as heard, Clear played, Delete all and Settings. [Details below](#the--menu). Hovering a control puts what it does on the "Next:" line above the scrubber.
 
-| Control | What it does |
-| --- | --- |
-| **⇅ Sort** | Grouping and play order. [Details below](#the-sort-menu). |
-| **Clear played** | Clears every reply you've already heard. |
-| **Trash** | Deletes everything, played and queued. |
-| **Gear** | Settings. |
+Click a row to play that reply now, and click the open row to read along. Hovering a row adds **Remove** for that one reply. Right-click a row for **Play now**, **Open in Claude**, **Play this session next**, **Mute this session**, **Remove**, and **Mark as heard** (it will not play) or **Mark as not heard** (it goes back in the queue and plays in its turn).
 
-Hovering a row in the queue gives you **Play now** and **Remove** for that one reply. Hovering a session header gives you **Play this session next** and **Remove this session's queued replies**.
+Grouped by session, each session has a header that stays at the top while you scroll its replies: a fold arrow, the name, how many you haven't heard and how many replies. One session is open at a time: click a folded header to open that session, and the others fold; click an open header to fold it. A folded session still shows the reply playing, and its newest line. Option-click a header to open or fold that one alone and leave the others as they are; **⋯ ▸ Open every session** opens them all. Right-click a header for **Fold** or **Open**, **Play this session next**, **Mute this session** and **Remove its queued replies**. A muted session shows only its header, with **Muted** and an **Unmute** button.
 
 Removed the wrong one? Press **⌘Z** with the deck in front: it brings back what the last X, **Clear played** or **Delete all** took away, played replies still marked played. Press it again to go further back; **⇧⌘Z** removes them again. Undo lasts until SpeakySpeak quits, and it never starts a reply playing.
 
@@ -170,20 +177,24 @@ Removed the wrong one? Press **⌘Z** with the deck in front: it brings back wha
 | **⌃⌥⌘Space** | Quiet now, from any app. Silences the current reply and moves on. Does nothing when nothing is playing. |
 | **AirPods stem** | One click pauses, two skips ahead, three restarts or steps back. |
 
-## The sort menu
+## The ⋯ menu
 
-The ⇅ button. Two settings, and they're remembered.
+The ⋯ button at the top of the full deck. Its choices are remembered.
 
-**Group by**: None or Session.
-**Order by**: Newest first or Oldest first.
+**Play next**: **Newest reply** or **Oldest reply**. This is the play order: with Newest reply, a reply that arrives while another plays is the next one you hear.
+**Played replies**: **Stay in place** (every reply in time order, newest on top) or **Move to the bottom** (Up next in play order, then Played). This changes only how the list looks, never what plays next.
+**Group by session**: **One list** or **By session**. With By session, **Fold every session** and **Open every session** appear here too.
+**Read aloud**: every session in the list, ticked while its replies are read aloud. Choose a session to mute it (its replies fold to one line and are not spoken) or to read it aloud again.
+**Mark all as heard**: everything waiting counts as heard and won't play; the reply playing finishes.
+**Clear played**: clears every reply you've already heard. The same button waits at the very bottom of the list whenever there are played replies ("Clear 12 played replies"), on the Mac and the iPhone.
+**Delete all**: deletes everything, played and waiting.
+**Settings…**: the Settings window.
 
-Sorting the list is also sorting the queue: replies are read from the top down.
+The default is One list and Newest reply, a flat list with the newest reply next. That's the right setting when one session is talking to you.
 
-The default is None and Newest first, a flat list with the newest reply next. That's the right setting when one session is talking to you.
+**When several sessions run at once, switch to By session and Oldest reply.** Each session's replies are a sequence: one agent lands, then another, and reply eight only makes sense if you heard reply one. Flat and newest first plays that story backwards with another project's replies dropped into the middle. Grouped by session, each session plays as one run in the order it happened, one session at a time, and a new reply extends its own session's run instead of jumping the queue.
 
-**When several sessions run at once, switch to Session and Oldest first.** Each session's replies are a sequence: one agent lands, then another, and reply eight only makes sense if you heard reply one. Flat and newest first plays that story backwards with another project's replies dropped into the middle. Grouped by session, each session plays as one run in the order it happened, one session at a time, and a new reply extends its own session's run instead of jumping the queue.
-
-Group headers show the session name, how many replies are waiting, and the time span. The now-playing card shows "2 of 6" so you know how much of a session's story is left.
+Session headers show the session name, how many replies you haven't heard and how many there are, so you know how much of a session's story is left.
 
 ## Plain text knobs
 

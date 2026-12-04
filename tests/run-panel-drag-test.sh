@@ -2,18 +2,17 @@
 # Can the mini player still be dragged?
 #
 # macOS 27 stopped starting the AppKit background drag for the HUD panel, which
-# froze the mini player in place (1.2.18). The drag is ours now, so this test
-# pins it down the only way that survives the next OS: it lifts the REAL drag
-# code out of main.swift (the block between the panel-drag sentinels), puts it
-# on a panel with one marked control, dispatches synthetic mouse events through
-# NSApp.sendEvent — the same path a real click takes — and checks where the
-# panel ended up.
+# froze the mini player in place (1.2.18). The view starts the drag itself, and
+# since 12/3 hands it to the window server (performDrag), which no synthetic
+# event can drive. So this test lifts the REAL drag code out of main.swift (the
+# block between the panel-drag sentinels), puts it on a panel with one marked
+# control, dispatches synthetic mouse events through NSApp.sendEvent (the same
+# path a real click takes) and counts the hand-offs through panelWindowDrag:
 #
-#   1. drag on the card background  -> panel moves by exactly the drag delta
-#   2. drag on a .noWindowDrag() control -> panel does not move (that press
+#   1. drag on the card background  -> handed to the window server, once
+#   2. drag on a .noWindowDrag() control -> never handed off (that press
 #      belongs to the button or the scrubber)
-#   3. a 2pt shiver during a click  -> panel does not move
-#   4. mid-drag the panel never strays from under the pointer (the 11/30 jitter)
+#   3. a 2pt shiver during a click  -> never handed off
 #
 # No cursor is moved and no user app is touched: the events are synthesised and
 # delivered to this test's own panel.
@@ -104,8 +103,9 @@ func markerCentreInWindow(_ view: NSView) -> NSPoint? {
 // made against where the panel was BEFORE the previous step moved it: a real
 // event is made before the drag code handles the one ahead of it, and code that
 // converted that stale point back to the screen jittered (11/29, 11/30). The
-// real cursor is stood in for through panelDragCursor.
+// window-server drag is stood in for through panelWindowDrag.
 var fakeCursor = NSPoint.zero
+var handoffs = 0
 // It also measures how far the panel strayed from under the pointer at any
 // step: the old code ended in the right place but overshot and swung back on
 // the way, which is the jitter (11/30 trace: 11, then 23, 24, 12 points a step
@@ -145,7 +145,7 @@ func drag(_ p: NSPanel, from: NSPoint, dx: CGFloat, dy: CGFloat, steps: Int = 6)
 final class Runner: NSObject, NSApplicationDelegate {
     var panel: NSPanel!
     func applicationDidFinishLaunching(_ n: Notification) {
-        panelDragCursor = { fakeCursor }
+        panelWindowDrag = { _, _ in handoffs += 1 }
         let h = ClickThroughHostingView(rootView: Card())
         let p = NSPanel(contentRect: NSRect(x: 500, y: 500, width: 300, height: 140),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -170,31 +170,24 @@ final class Runner: NSObject, NSApplicationDelegate {
     func run() {
         guard let cv = panel.contentView else { exit(1) }
         let bg = NSPoint(x: 60, y: cv.bounds.maxY - 34)      // card background, title row
-        let before = panel.frame.origin
-        let stray = drag(panel, from: bg, dx: 70, dy: -45)
-        let afterBG = panel.frame.origin
-        check("background drag moves the panel",
-              abs(afterBG.x - before.x - 70) < 0.5 && abs(afterBG.y - before.y + 45) < 0.5,
-              "delta=(\(afterBG.x - before.x), \(afterBG.y - before.y)), wanted (70.0, -45.0)")
-        check("the panel stays under the pointer the whole way (no jitter)", stray < 2,   // windows land on whole points: under a point of rounding
-              "strayed up to \(stray) pt from under the pointer mid-drag")
+        handoffs = 0
+        drag(panel, from: bg, dx: 70, dy: -45)
+        check("a background drag goes to the window server", handoffs == 1,
+              "\(handoffs) hand-off(s), wanted 1")
 
         if let ctrl = markerCentreInWindow(cv) {
-            let b2 = panel.frame.origin
+            handoffs = 0
             drag(panel, from: ctrl, dx: 60, dy: 30)
-            let a2 = panel.frame.origin
             check("drag on a .noWindowDrag() control leaves the panel put",
-                  a2 == b2, "delta=(\(a2.x - b2.x), \(a2.y - b2.y)), wanted (0.0, 0.0)")
+                  handoffs == 0, "\(handoffs) hand-off(s), wanted 0")
         } else {
             check("drag on a .noWindowDrag() control leaves the panel put", false,
                   "no marker view found in the hierarchy — the marker no longer reaches AppKit")
         }
 
-        let b3 = panel.frame.origin
+        handoffs = 0
         drag(panel, from: bg, dx: 2, dy: 1, steps: 2)
-        let a3 = panel.frame.origin
-        check("a 2pt shiver stays a click", a3 == b3,
-              "delta=(\(a3.x - b3.x), \(a3.y - b3.y)), wanted (0.0, 0.0)")
+        check("a 2pt shiver stays a click", handoffs == 0, "\(handoffs) hand-off(s), wanted 0")
 
         exit(failures == 0 ? 0 : 1)
     }

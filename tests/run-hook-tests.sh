@@ -416,6 +416,8 @@ if [ -n "$J18" ]; then ok "queued with GNU date/stat first on PATH"
 else bad "nothing queued under GNU date/stat (hook.log: $(tail -1 "$R18/hook.log" 2>/dev/null))"; fi
 [ -n "$J18" ] && jq -r .text "$J18" | grep -Eq '^\[[0-9]+:[0-9][0-9] [ap]m\] ' \
   && ok "reply time still stamped" || bad "reply time missing: '$(jq -r .text "$J18" 2>/dev/null | head -1 | cut -c1-20)'"
+[ -n "$J18" ] && ! jq -r .preview "$J18" | grep -Eq '^\[[0-9]+:[0-9][0-9] [ap]m\]' \
+  && ok "preview carries no time (the row shows it)" || bad "preview stamped: '$(jq -r .preview "$J18" 2>/dev/null | head -1 | cut -c1-20)'"
 
 # --- test 19: a non-ASCII folder name survives a Dock launch (no LANG) ------
 echo "test 19: project names keep accents, spaces and non-Latin scripts without LANG"

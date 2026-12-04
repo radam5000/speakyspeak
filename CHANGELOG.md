@@ -2,6 +2,36 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 1.2.32 (2026-12-04)
+
+**The list is the player.** The full deck is one list of replies, newest on top. The reply being spoken opens right in the list: its words stay still and the sentence being said lights up. It sits lifted off the page: click it and the list slides aside while the whole reply slides in, laid out as Claude wrote it (lists, headings, code), and click any passage to hear it from there. The arrow at the left, or a swipe from left to right, slides you back. The old Now playing card is gone.
+
+**One piece.** The reply being spoken and the page it opens into are one shape with one shadow: the page's left edge stays straight, and the reply's card runs into it with small curves, ending as a thin sliver at the left while you read.
+
+**Quieter colours.** The players are near black and white now, with the orange kept for the light and the buttons. On macOS 26 and later the lifted card has a glass edge.
+
+**Which replies belong together.** A thin line joins only replies from the same session that sit next to each other, and each session has its own soft colour.
+
+**One time per reply.** Each row shows when the reply was written and how long it plays, at its right: "12:05 PM · 2:31". The time is still said aloud at the start of a reply, but no longer printed twice.
+
+**One session at a time.** With By session on, click a session's name to open it and the others fold away. Fold every session and Open every session are in the ⋯ menu.
+
+**Mute from the ⋯ menu.** The new Read aloud list ticks the sessions that are read aloud: untick one to mute it. A muted session folds to one line with an Unmute button. Right-click a reply or a session for the same.
+
+**Window buttons on the left.** Hide and change size sit side by side at the top left of both players, where a Mac window keeps its buttons.
+
+**Pick your speed.** The speed button opens a list, 0.8× to 2×, instead of stepping through them.
+
+**Smoother.** Both players drag like any Mac window, with the system's slight pull at edges. The list scrolls smoothly, and the next reply opens the moment one ends.
+
+**A shorter pause between replies.** 0.9 seconds now, down from about 2.
+
+**Tidy up in one click.** A Clear played button waits at the bottom of the list whenever there are replies you've heard, and ⌘Z brings them back. SpeakySpeak keeps at most 99 played replies, dropping the oldest first. Replies you haven't heard are never removed.
+
+**Stay on top, or not.** The full deck stays above other windows. To change that: Settings ▸ Player ▸ Keep the full deck on top.
+
+**Words said right.** Gattaca, and web addresses ending in .nyc, are pronounced properly.
+
 ## 1.2.31 (2026-11-30)
 
 **Simpler and calmer.** The players have one look now: a solid card that reads the same on any wallpaper, light or dark with your Mac. The Glassy and Glassier looks, the accent colour slider, the glow around the players and the white flash on each new reply are gone.

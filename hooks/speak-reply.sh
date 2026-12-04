@@ -556,10 +556,14 @@ trap cleanup_all EXIT
 # duration line, so the reply text no longer carries one, and the deck lost
 # its "[10:50 am] TL..." label. Skipped when the text already opens with a
 # stamp (sessions started before the rule was retired).
+# Since 1.2.32 only the spoken text carries it: the row already shows the time,
+# at its right with the length (Adam, 12/4: "the time is written here, and then
+# the time is written there again, which is very confusing"). The apps strip a
+# stamp from older previews.
 tstamp=$(/bin/date -r "$stamp" "+%-I:%M %p" | tr 'A-Z' 'a-z')
 case $clean in
   \[*[0-9]:[0-9][0-9]\ [ap]m\]*) ;;
-  *) [ "$kind" = reply ] && { clean="[$tstamp] $clean"; preview="[$tstamp] $preview"; } ;;
+  *) [ "$kind" = reply ] && clean="[$tstamp] $clean" ;;
 esac
 
 # Say the session first (Adam, 2026-09-12: several sessions speaking in a row
@@ -643,6 +647,8 @@ t0=$(date +%s)
 if [ "$ENGINE" = kokoro ] && [ -x "$KOKORO_BIN" ]; then
   if render_via_daemon; then
     engine_used=kokoro-warm
+    # the daemon's word timings, kept for the manifest (the iPhone's read-along)
+    [ -s "$QUEUE/.tmp-$id.wav.words.json" ] && mv "$QUEUE/.tmp-$id.wav.words.json" "$QUEUE/.tmp-$id.words.json"
   else
     "$KOKORO_BIN" --model "$KOKORO_MODEL" --voice "$KOKORO_VOICE" --join_audio \
          --file_prefix "$QUEUE/.tmp-$id" --text "$clean" >>"$LOG" 2>&1 \
@@ -656,8 +662,10 @@ if [ "$ENGINE" = kokoro ] && [ -x "$KOKORO_BIN" ]; then
     rm -f "$QUEUE/.tmp-$id.m4a"
     engine_used=say
   fi
-  rm -f "$QUEUE/.tmp-$id.wav"
+  rm -f "$QUEUE/.tmp-$id.wav" "$QUEUE/.tmp-$id.wav.words.json"
 fi
+# timings only describe the Kokoro audio they came with
+[ "$rendered" = 1 ] || rm -f "$QUEUE/.tmp-$id.words.json"
 if [ "$rendered" != 1 ]; then
   say_voiceargs
   if ! printf '%s' "$clean" | say "${VOICEARGS[@]}" "${RATEARGS[@]}" -o "$QUEUE/.tmp-$id.m4a" --data-format=aac; then
@@ -676,22 +684,38 @@ fi
 # the user may have hit the power button while a long reply rendered
 if [ -f "$HOME/.claude/speak-off" ]; then
   echo "--- $(date) $sid speech turned off mid-render, dropping" >> "$LOG"
-  rm -f "$QUEUE/.tmp-$id.m4a"
+  rm -f "$QUEUE/.tmp-$id.m4a" "$QUEUE/.tmp-$id.words.json"
   exit 0
 fi
 mv "$QUEUE/.tmp-$id.m4a" "$QUEUE/$id.m4a"
 
 # full cleaned text rides along so the app can re-render queued items when a
-# new voice is picked (older manifests without it just keep their audio)
+# new voice is picked (older manifests without it just keep their audio).
+# For the iPhone's read-along (Adam, 11/30): `md` is the reply as Claude wrote
+# it, markdown and code included, to show formatted; `words` is when each
+# spoken word starts and ends (the warm daemon only; absent otherwise).
+WORDS_FILE="$QUEUE/.tmp-$id.words.json"
+[ -s "$WORDS_FILE" ] || WORDS_FILE=/dev/null
+# `link` is the session on claude.ai, for the iPhone's "Open in Claude" (11/30).
+# Claude Code writes it into the transcript only while Remote Control is on,
+# as "Claude-Session: https://claude.ai/code/session_..."; absent otherwise.
+link=""
+[ -f "$t" ] && link=$(grep -o 'Claude-Session: https://claude\.ai/code/session_[A-Za-z0-9]\{10,\}' "$t" 2>/dev/null | tail -1 | sed 's/^Claude-Session: //')
+md=""; [ "$kind" = reply ] && md=$text
 if jq -n --arg session "$sid" --arg project "$proj" --arg title "$title" --arg preview "$preview" --arg text "$clean" --argjson created "$stamp" \
-  '{session: $session, project: $project, title: $title, preview: ($preview | .[0:120]), text: $text, created: $created}' \
+  --arg md "$md" --arg link "$link" --slurpfile words "$WORDS_FILE" \
+  '{session: $session, project: $project, title: $title, preview: ($preview | .[0:120]), text: $text, created: $created}
+   + (if $md != "" then {md: $md} else {} end)
+   + (if $link != "" then {link: $link} else {} end)
+   + (if ($words | length) > 0 then {words: $words[0]} else {} end)' \
   > "$QUEUE/.tmp-$id.json"; then
+  rm -f "$QUEUE/.tmp-$id.words.json"
   mv "$QUEUE/.tmp-$id.json" "$QUEUE/$id.json"
 else
   # a truncated manifest must not be promoted, and the orphan m4a would hold
   # its id slot until the 2-day sweep; roll .seen back (only if still ours)
   # so the reply is not permanently consumed by a failed write
-  rm -f "$QUEUE/.tmp-$id.json" "$QUEUE/$id.m4a"
+  rm -f "$QUEUE/.tmp-$id.json" "$QUEUE/$id.m4a" "$QUEUE/.tmp-$id.words.json"
   [ -n "$uuid" ] && [ "$(cat "$SEEN" 2>/dev/null)" = "$uuid" ] && printf '%s' "$last_seen" > "$SEEN"
   echo "--- $(date) $sid manifest write failed" >> "$LOG"
   exit 0

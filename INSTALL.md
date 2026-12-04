@@ -197,7 +197,7 @@ Full architecture, controls reference, and settings-window documentation: [READM
 
 ## Next: hand them the guide
 
-Installation done (step 4 asked and answered). Tell the user three things about the player: click the Sy in the menu bar to show or hide it, the two arrows at its top right switch between the small and the big one, and replies pause by themselves while another app uses the microphone (dictation, a call). Then point them at [GUIDE.md](GUIDE.md) and say what it covers: the suggested setup for running several sessions at once, and what every setting does. If they run more than one Claude Code session, the sort menu's "Group by: Session" plus "Order by: Oldest first" is the single most useful thing in it.
+Installation done (step 4 asked and answered). Tell the user three things about the player: click the Sy in the menu bar to show or hide it, the two arrows at its top right switch between the small and the big one, and replies pause by themselves while another app uses the microphone (dictation, a call). Then point them at [GUIDE.md](GUIDE.md) and say what it covers: the suggested setup for running several sessions at once, and what every setting does. If they run more than one Claude Code session, the full deck's ⋯ menu, "Group by session: By session" plus "Play next: Oldest reply", is the single most useful thing in it.
 
 ## Uninstall
 

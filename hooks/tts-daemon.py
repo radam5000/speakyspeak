@@ -13,12 +13,17 @@
 #   daemon → writes <out> (wav, atomic) then <RENDER>/<id>.done  ("ok" | "err:*")
 #   daemon touches  <RENDER>/daemon.alive every ~2s — the hook only uses the
 #                   daemon when that heartbeat is fresh, else it goes cold.
+#   daemon also writes <out>.words.json before the .done: when each spoken
+#                   word starts and ends, [{"w","s","e"}] in seconds, for the
+#                   iPhone's read-along (Adam, 11/30). Best effort: no file
+#                   means no timings, never a failed render.
 
 import contextlib
 import glob
 import json
 import logging
 import os
+import re
 import sys
 import threading
 import time
@@ -41,6 +46,33 @@ STALE_SECS = 90          # a request older than this: the hook already gave up
 IDLE_SLEEP = 0.05        # poll cadence when no work is pending
 LOG_MAX = 2 * 1024 * 1024  # past this at startup, the old log moves to .old
 ALIVE_EVERY = 2.0        # heartbeat interval
+
+
+# Words Kokoro says wrong (Adam, 2026-12-01). Each one is handed to Kokoro
+# in its own pronunciation markup, [word](/phonemes/), just before the render,
+# so the deck, the preview and the iPhone's read-along still show the word as
+# written. Whole words, any case. Phonemes are misaki's (Kokoro's phonemizer):
+# see what Kokoro does with a spelling now by running, in the mlx-audio python,
+#   KokoroPipeline(lang_code="a", model=None, repo_id=MODEL_ID).g2p("word")[0]
+# Only the daemon applies these; the rare cold-CLI fallback and `say` read the
+# plain word. Add a line here, then restart the daemon:
+#   launchctl kickstart -k gui/$(id -u)/com.adamraabe.speakyspeak-tts
+SAY_AS = {
+    "Gattaca": "ɡˈætəkə",            # the film: GAT-uh-kuh (Adam), not gat-AH-kuh
+    "NYC": "ˌɛnwˌIsˈi",              # lowercase "nyc" (a .nyc address) read as "nick"
+    "nycspots": "ˌɛnwˌIsˈi spˈɑts",  # the project's name
+}
+# A word glued to a dot (siteunseen.nyc) gets " dot " in its place: the
+# markup only works with a space before it (glued, misaki said "nick" anyway
+# and dropped the next word).
+SAY_AS_RE = re.compile(r"((?<=\w)\.)?(?<![\w\[])(%s)(?![\w\]]|\.\w)" % "|".join(
+    re.escape(w) for w in sorted(SAY_AS, key=len, reverse=True)), re.IGNORECASE)
+SAY_AS_LOWER = {w.lower(): ps for w, ps in SAY_AS.items()}
+
+
+def say_as(text):
+    return SAY_AS_RE.sub(lambda m: "%s[%s](/%s/)" % (
+        " dot " if m.group(1) else "", m.group(2), SAY_AS_LOWER[m.group(2).lower()]), text)
 
 
 def log(msg):
@@ -105,7 +137,51 @@ def write_status(path, status):
     os.replace(tmp, path)
 
 
+# Word timings. Kokoro already works out when every word starts and ends
+# (KokoroPipeline.join_timestamps sets start_ts and end_ts on each token) and
+# generate_audio throws them away. Wrapping the pipeline's __call__ keeps
+# each segment's tokens and audio length as the render passes through, so
+# the audio itself is made exactly as before. A special method is looked up
+# on the class, so the wrap goes there; the daemon renders one reply at a
+# time, so one list is enough.
+CAPTURED = None
+
+
+def capture_word_timings():
+    try:
+        from mlx_audio.tts.models.kokoro.pipeline import KokoroPipeline
+    except Exception as e:
+        log("word timings off (no KokoroPipeline): %r" % e)
+        return
+    orig = KokoroPipeline.__call__
+
+    def call(self, *a, **k):
+        for r in orig(self, *a, **k):
+            if CAPTURED is not None:
+                try:
+                    n = r.audio.shape[-1] if r.audio is not None else 0
+                    CAPTURED.append((list(r.tokens or []), n))
+                except Exception:
+                    pass
+            yield r
+    KokoroPipeline.__call__ = call
+
+
+def words_from(captured, sample_rate):
+    out, offset = [], 0.0
+    for tokens, n in captured:
+        for t in tokens:
+            s, e = getattr(t, "start_ts", None), getattr(t, "end_ts", None)
+            w = (getattr(t, "text", "") or "").strip()
+            if s is None or e is None or not w:
+                continue
+            out.append({"w": w, "s": round(offset + s, 3), "e": round(offset + e, 3)})
+        offset += n / float(sample_rate)
+    return out
+
+
 def main():
+    global CAPTURED
     os.makedirs(RENDER, exist_ok=True)
     setup_logging()
     # A fresh daemon owns a clean queue — any leftover reqs/dones predate us and
@@ -121,6 +197,7 @@ def main():
     from mlx_audio.tts.generate import generate_audio
     from mlx_audio.tts.utils import load_model
     model = load_model(model_path=MODEL_ID)
+    capture_word_timings()
 
     # Warm the MLX graph with a throwaway render so the FIRST real reply is fast
     # too (the initial compile is ~1.5s; pay it here, not on Adam's first reply).
@@ -189,12 +266,25 @@ def main():
 
                 scratch = os.path.join(RENDER, ".render-" + rid)
                 rt = time.time()
-                with quiet():
-                    generate_audio(text=text, model=model, voice=voice, speed=speed,
-                                   join_audio=True, file_prefix=scratch,
-                                   audio_format="wav", verbose=False)
+                CAPTURED = []
+                try:
+                    with quiet():
+                        generate_audio(text=say_as(text), model=model, voice=voice, speed=speed,
+                                       join_audio=True, file_prefix=scratch,
+                                       audio_format="wav", verbose=False)
+                    captured = CAPTURED
+                finally:
+                    CAPTURED = None
                 src = scratch + ".wav"
                 if os.path.exists(src) and os.path.getsize(src) > 0:
+                    try:
+                        words = words_from(captured, getattr(model, "sample_rate", 24000))
+                        if words:
+                            with open(out + ".words.json.tmp", "w") as wf:
+                                json.dump(words, wf, separators=(",", ":"))
+                            os.replace(out + ".words.json.tmp", out + ".words.json")
+                    except Exception as e:
+                        log("word timings failed for %s (non-fatal): %r" % (rid, e))
                     os.replace(src, out)
                     write_status(done, "ok")
                     log("rendered %s in %.2fs (voice=%s, %d chars)"
