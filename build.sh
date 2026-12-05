@@ -11,6 +11,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS"
 
 V=$(cat VERSION)
+B=$(cat BUILD 2>/dev/null || echo 0)   # one counter, every tested build (12/5)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -29,7 +30,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<key>CFBundleShortVersionString</key>
 	<string>$V</string>
 	<key>CFBundleVersion</key>
-	<string>$V</string>
+	<string>$B</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>LSUIElement</key>
@@ -45,6 +46,7 @@ cp Icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp Icon/SyGlyph.png "$APP/Contents/Resources/SyGlyph.png"
 # the Updater compares this against the public repo's VERSION on main
 cp VERSION "$APP/Contents/Resources/VERSION"
+echo "$B" > "$APP/Contents/Resources/BUILD"
 # tells the hook this app answers --encode (an older one would open instead)
 echo 1 > "$APP/Contents/Resources/ENCODER"
 # Settings ▸ About ▸ How it works reads this copy, so the guide in the app is

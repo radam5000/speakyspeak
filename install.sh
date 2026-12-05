@@ -4,6 +4,16 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# Every build installed for testing gets the next build number (Adam, 12/5:
+# "every single public release gets a whole version increment ... if i make a
+# change of any kind and test it, even for a moment, it gets a full build
+# increment"). Only in the working repo: a user's clone, updated by the app,
+# keeps the build it was released with.
+if git remote get-url origin 2>/dev/null | grep -q -- "-private" && [ -f BUILD ]; then
+  echo $(( $(cat BUILD) + 1 )) > BUILD
+  echo "build $(cat BUILD)"
+fi
+
 ./build.sh
 
 # Remember where this clone lives so the app's Updater can `git pull` +

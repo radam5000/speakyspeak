@@ -45,20 +45,20 @@ There is one player. It is either small (the mini player) or big (the full deck,
 | **The menu-bar icon** | Shows or hides the player, at the size you last used. |
 | **The X, top left** | Puts the player away until the next reply. ⌘W does the same on the full deck. |
 | **The two arrows, beside the X** | Switch size. Both players have the X and the arrows side by side at the top left. The full deck grows right and down from that corner and shrinks back into it, so the arrows stay under your pointer. |
-| **Right-click** on the player or the icon | **Hide until the next reply**, and **Mini player comes up**: With each reply, Always, or Only when I open it. |
+| **Right-click** on the player, the full deck or the icon | One short menu, the same everywhere: **Mute all sessions**, **Hide until the next reply**, **Settings…** and **Quit SpeakySpeak**. |
 
 Move the mini player by dragging it anywhere, and the full deck by its top row; resize the full deck from any edge. It floats on top until you put it away. A player you open yourself stays up, playing or not.
 
 The full deck is the list of replies, and the list is the player. It is laid out like the iPhone app, top to bottom:
 
-- **The header**: the X and the size arrows at the left, the name in the middle (it steps aside when the window is narrow), then where replies play (**On the iPhone** while the iPhone plays them, click to bring them back to this Mac; **On the Mac** while the iPhone app is open, click to send them there) and the **⋯** menu.
-- **The list**: one column, every reply in time order, newest on top. Nothing moves when a reply has been heard. A filled dot means not heard, a hollow dot means heard. A thin line joins replies from the same session that sit next to each other, and each session has its own soft colour. At each row's right, in grey: when the reply was written and how long it plays ("12:05 PM · 2:31"). **NEXT** marks the reply that plays after this one. Click a row to play it now.
+- **The header**: the X and the size arrows at the left, in the middle the session of the reply playing (or the last one played) (it steps aside when the window is narrow), then where replies play (**On the iPhone** while the iPhone plays them, click to bring them back to this Mac; **On the Mac** while the iPhone app is open, click to send them there) and the **⋯** menu.
+- **The list**: one column, every reply in time order, newest on top. Nothing moves when a reply has been heard. A filled dot means not heard; a heard reply has a ✓ in its session's colour and fades well back. A thin line joins replies from the same session that sit next to each other, and each session has its own soft colour. At each row's right, in grey: when the reply was written and how long it plays ("12:05 PM · 2:31"). **NEXT** marks the reply that plays after this one. Click a row to play it now.
 - **The open row**: the reply being spoken is open right where it sits in the list, tinted, with a pulsing dot. Its text stays still and the sentence being spoken is lit, with the sentences around it dimmed. The row is as tall as the reply, up to three lines; when the voice gets past the third line, the text slides up. With nothing playing, the last reply played stays open, unlit, so you keep your place.
-- **Read along**: the open row is a card lifted off the page. Click it, or swipe from right to left with two fingers on the trackpad, and the list slides away to the left while the card slides over the window with the whole reply, laid out as Claude wrote it (lists, headings, code), the spoken sentence lit and the page following the voice. Click any passage to hear the reply from there. The page fills the window but for a thin edge at the left, where the card stays as a thin sliver, one piece with the page; an arrow in the page's left margin, at the card's height, leads back: click the arrow (or the edge), or swipe from left to right with two fingers, and it all slides back. For a session with Remote Control on, a small **Open in Claude** sits at the page's bottom right. While the page is out, the line over the buttons says what plays next; in the list, how many replies wait shows at the list's bottom right.
-- **Muting a session**: **⋯ ▸ Read aloud** lists every session in the list, ticked while it is read aloud; choose one to mute it or read it aloud again. Right-click a row or a session's header for **Mute this session** too. A muted session folds to one line, for example "markemark · muted · 6 replies", with an **Unmute** button.
+- **Read along**: the open row is a card lifted off the page. Click it, or swipe from right to left with two fingers on the trackpad, and the list slides away to the left while the card slides over the window with every reply on one page, in the list's order (newest on top), laid out as Claude wrote it (lists, headings, code). The reply playing sits on a warm tint, replies still to come have a filled dot and full-strength words, and played replies have a ✓ and lighter words. The playing one has its spoken sentence lit, and the page follows the voice, on into the next reply when it starts. Scroll it yourself and it stays where you put it; **Return to spoken reply**, in the line over the player's buttons, brings it back. A thin scroll bar at the right shows where you are, with an orange mark at the reply playing; it fades two seconds after you stop scrolling. Click any passage to hear that reply from there, or a reply's name to play it from the start. The page fills the window, and the open row carries a small arrow at its right that says it opens. An arrow in the middle of the page's left margin leads back: click it, or swipe from left to right with two fingers, and it all slides back. For a session with Remote Control on, a small **Open in Claude** sits at the bottom right of its reply. While the page is out, the line over the buttons says what plays next; in the list, how many replies wait shows at the list's bottom right.
+- **Muting a session**: **⋯ ▸ Mute by session…** opens a small panel with every session in the list; tick a session to mute it, untick it to hear it again, as many as you like, and click outside to close it (on the iPhone the Mute by session menu stays open the same way). Right-click a row or a session's header for **Mute this session** too. A muted session folds to one line, for example "markemark · muted · 6 replies", with an **Unmute** button.
 - **The bar at the bottom**: "Next:" names the reply that plays after this one, and the right side counts the replies still to play ("3 waiting"). Under it are the scrubber with its times, then one row: speed, back, 10 seconds back, play or pause, 10 seconds ahead, skip, and volume.
 
-Newer replies land on top, so your place moves down the window. The list scrolls gently to keep the open row in view. If you have scrolled away yourself it stays where you put it: a **You are here** button brings you back, and an "n newer above" note counts replies that landed out of sight.
+Newer replies land on top, so your place moves down the window. The list scrolls gently to keep the open row in view. If you have scrolled away yourself it stays where you put it: **Return to spoken reply**, in the line over the player's buttons, brings you back, and an "n newer above" note counts replies that landed out of sight. The list has the same fading scroll bar as the read-along page; click its orange mark to go to the reply playing.
 
 ## When you talk
 
@@ -66,7 +66,7 @@ Start dictating, or join a call, and SpeakySpeak gets out of the way. When anoth
 
 - **The player says who it's waiting for**, for example "Waiting: MacWhisper is using the microphone". So does the menu-bar icon when you hover it. If nothing is on screen and the wait lasts more than about 10 seconds, the mini player comes up to say so (unless you chose Only when I open it).
 - **Pressing play always plays.** That reply then plays to its end, even if the microphone comes and goes. Once the microphone has gone off, the next reply pauses as usual. (Some dictation apps mute your Mac while they record, so you may hear nothing until you stop.)
-- **An app that keeps the microphone on all day** (some noise removers and recorders do) holds replies until it lets go. Press play once, or turn this off: right-click the player or the Sy and untick **Pause while you dictate** (also in Settings ▸ Speech).
+- **An app that keeps the microphone on all day** (some noise removers and recorders do) holds replies until it lets go. Press play once, or turn this off: untick **Pause while you dictate** in Settings (also in Settings ▸ Speech).
 - **Apple's own speech service doesn't count**, because it can hold the microphone with nobody talking. Dictation that goes through it won't pause a reply.
 
 SpeakySpeak never listens. It asks macOS which apps have the microphone on, which needs no microphone permission and records nothing.
@@ -149,7 +149,7 @@ Speed, volume and mute live on the full deck's bottom bar, not in Settings: the 
 | **Keep the full deck on top** | On by default: the full deck stays above your other windows. Turn it off and it goes behind the app you click, like any other window. The mini player always stays on top. |
 | **Show Claude usage and status** | Off by default. Turns on the Claude strip: usage dials, status dots and your Claude Code version along the bottom of the deck and the mini player. It uses your Claude Code sign-in to ask Anthropic for your usage. See [How SpeakySpeak works](#how-speakyspeak-works). |
 
-The players have one look: a solid card in the app's terracotta, light or dark with your Mac.
+The players have one look, matched to the Claude app: white or near black with your Mac, plain type, the orange of the play button.
 
 ### About
 
@@ -161,7 +161,7 @@ The players have one look: a solid card in the app's terracotta, light or dark w
 
 ### Controls on the full deck
 
-Everything that isn't a play button is in the **⋯** menu at the top: play order, where played replies go, grouping, which sessions are read aloud, Mark all as heard, Clear played, Delete all and Settings. [Details below](#the--menu). Hovering a control puts what it does on the "Next:" line above the scrubber.
+Everything that isn't a play button is in the **⋯** menu at the top: play order, where played replies go, grouping, Mute by session, Mute all sessions, Mark all as heard, Clear played, Delete all and Settings. The list and the read-along page show a reply the same way: not heard is a filled dot and full-strength words, the one being spoken sits on a warm tint, heard is a ✓ with faded words. [Details below](#the--menu). Hovering a control puts what it does on the "Next:" line above the scrubber.
 
 Click a row to play that reply now, and click the open row to read along. Hovering a row adds **Remove** for that one reply. Right-click a row for **Play now**, **Open in Claude**, **Play this session next**, **Mute this session**, **Remove**, and **Mark as heard** (it will not play) or **Mark as not heard** (it goes back in the queue and plays in its turn).
 
@@ -175,16 +175,17 @@ Removed the wrong one? Press **⌘Z** with the deck in front: it brings back wha
 | --- | --- |
 | **Skip** (⏭) | Stops the current reply and moves to the next one. Unlike Mute, it doesn't stop the pipeline, it just drops the one you don't want. |
 | **⌃⌥⌘Space** | Quiet now, from any app. Silences the current reply and moves on. Does nothing when nothing is playing. |
+| **Space, ← →, ↑ ↓** | With a player in front: Space plays and pauses, → goes on a sentence (past the last one, to the next reply), ← goes back a sentence, ↑ plays the reply in the row above, ↓ the row below, as the list (or the read-along page) shows them. |
 | **AirPods stem** | One click pauses, two skips ahead, three restarts or steps back. |
 
 ## The ⋯ menu
 
-The ⋯ button at the top of the full deck. Its choices are remembered.
+The ⋯ button at the top of the full deck, the one place for options; the iPhone's ⋯ is the same menu with the same words. The four options open to their choices; your Mac and your iPhone share them, so a change on one shows on the other. Its choices are remembered. **Mute all sessions** sits right under **Mute by session…**; **Settings…** is at its foot.
 
 **Play next**: **Newest reply** or **Oldest reply**. This is the play order: with Newest reply, a reply that arrives while another plays is the next one you hear.
 **Played replies**: **Stay in place** (every reply in time order, newest on top) or **Move to the bottom** (Up next in play order, then Played). This changes only how the list looks, never what plays next.
 **Group by session**: **One list** or **By session**. With By session, **Fold every session** and **Open every session** appear here too.
-**Read aloud**: every session in the list, ticked while its replies are read aloud. Choose a session to mute it (its replies fold to one line and are not spoken) or to read it aloud again.
+**Mute by session…**: a small panel with every session in the list; it stays open while you tick. Tick a session to mute it (its replies fold to one line and are not spoken); untick it to hear it again.
 **Mark all as heard**: everything waiting counts as heard and won't play; the reply playing finishes.
 **Clear played**: clears every reply you've already heard. The same button waits at the very bottom of the list whenever there are played replies ("Clear 12 played replies"), on the Mac and the iPhone.
 **Delete all**: deletes everything, played and waiting.
@@ -232,7 +233,7 @@ When an update arrives, your commits and uncommitted edits are carried over on t
 Run `scripts/doctor.sh` in the folder you installed from: it checks everything a machine can check and prints the fix for each problem. Logs live in `/tmp/claude-speech/`: `hook.log` for rendering, `deck.log` for the app.
 
 - **Nothing is spoken.** If SpeakySpeak isn't in the menu bar, it was quit: open it again (Spotlight, or Finder ▸ your Applications folder). Check `~/.claude/speak-off` doesn't exist, then check the full deck isn't muted, then look at `hook.log`.
-- **The player is gone.** Click the Sy in the menu bar. If it should come back by itself with each reply, right-click the Sy and set **Mini player comes up** to With each reply.
+- **The player is gone.** Click the Sy in the menu bar. If it should come back by itself with each reply, open Settings (right-click the Sy ▸ Settings…) and set **Mini player comes up** to With each reply.
 - **A reply paused by itself, or replies wait and nothing plays.** Another app has the microphone on. Hover the Sy to see which one, press play to hear replies anyway, or turn off Settings ▸ Speech ▸ Pause while you dictate. `deck.log` says "microphone on" with the app's name. See [When you talk](#when-you-talk).
 - **You removed the wrong reply.** Press ⌘Z with the full deck in front.
 - **A reply was skipped.** Look for it in `hook.log`. Every spoken reply logs a line.

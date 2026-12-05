@@ -2,6 +2,38 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 2 (build 586, 2026-12-05)
+
+Version numbers are whole numbers from now on, one for each release, and every build has its own number, shown in Settings ▸ About as "Version 2 (build 586)".
+
+**Read along reads everything.** The read-along page now holds every reply, newest on top, each in its own box, so you can read all your sessions in one scroll. The reply playing is tinted and lit as it is spoken, and the page moves on to the next reply when it starts. Scroll away and it stays put until you click Return to spoken reply. Click a reply's name to play it, or any passage to play from there.
+
+**One place for options.** The ⋯ menu holds every option, its four choices nested, the same on the Mac and the iPhone; a right-click anywhere (the player, the full deck, the menu-bar icon) gives one short menu: Mute, Hide until the next reply, Settings, Quit. Played replies, mute, Speak Claude's replies and Pause while you dictate are shared with the iPhone: change one and it shows on the other.
+
+**Heard, playing and not heard look the same everywhere.** In the list and on the read-along page: a filled dot for not heard, a warm tint for the reply being spoken, a ✓ and faded words for heard. The grey box for replies to come is gone.
+
+**What counts as heard.** A reply counts as heard once it plays to its end or past half its length, or when you skip it. Playing a heard reply again, or walking the list with the arrow keys, no longer marks it as not heard.
+
+**One line for the reply playing.** In the list, the reply being spoken is one line like the rest, showing the sentence being said. The read-along page slides in without a pause.
+
+**Keys in the player.** With a player in front, Space plays and pauses, the left and right arrows step back or on one sentence, and the up and down arrows play the reply above or below, as the list shows them.
+
+**A cleaner read-along edge.** The page runs to the window's edge, the arrow back sits at its middle, and the reply playing in the list has a small arrow at its right that opens it.
+
+**See what you've heard.** A played reply has a ✓ in its session's colour and fades back, in the list and on the read-along page, where only replies still to come keep their grey box.
+
+**Back to the voice from far away.** Returning to the voice after scrolling far from the reply playing used to land on a blank page.
+
+**Smoother read-along, and one click from another app.** The read-along page scrolls smoothly with many replies on it and no longer jumps to the wrong place as the next reply starts. A click on the full player from another app acts at once instead of only bringing the window forward, now in the list and on the read-along page too.
+
+**Scroll bars on the list and the read-along page.** A thin bar on the right shows where you are, with an orange mark where the reply playing is, and fades two seconds after you stop scrolling. Drag it, or click along it, to move; click the orange mark in the list to go to the reply playing. Scrolled away from the voice, the mark becomes a small return button.
+
+**Return to spoken reply.** Scrolled away from the voice, in the list or on the read-along page, one link in the line over the player's buttons takes you back. It replaces the You are here and Follow the voice buttons, which could cover Clear played.
+
+**Speed, the line and volume evenly spaced.** The same gap sits between each, whatever the speed's width.
+
+**A tidier ⋯ menu.** Each section is its name and its choices, with one line between sections.
+
 ## 1.2.32 (2026-12-04)
 
 **The list is the player.** The full deck is one list of replies, newest on top. The reply being spoken opens right in the list: its words stay still and the sentence being said lights up. It sits lifted off the page: click it and the list slides aside while the whole reply slides in, laid out as Claude wrote it (lists, headings, code), and click any passage to hear it from there. The arrow at the left, or a swipe from left to right, slides you back. The old Now playing card is gone.
