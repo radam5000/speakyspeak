@@ -5,17 +5,14 @@
 # mode refuses to ship on anything but a clean exit here (PLAN-LAUNCH.md
 # §2.4/§2.5). Steps, in order of cheapness:
 #   1. shell + python syntax on the hooks
-#   2. ./build.sh --no-install — the single-file swiftc compile, left in
-#      ./SpeakySpeak.app so the installed (maybe running) app is never touched
-#   3. the contract fixture tests — hooks, settings merge, SDK fallback, the
-#      mini player's drag, updates over a user's own edits, and a pause across a
-#      relaunch (tests/*.sh); the contracts that have
-#      historically regressed; ~70s, silence-is-pass windows included
+#   2. the new app's build (rebuild/Mac/build.sh --no-install, never installed)
+#      and swift test (the shared rules: playlist, library, page, one voice)
+#   3. the hook, settings-merge, update and fresh-install tests (tests/*.sh)
 #   4. every ```json block in INSTALL.md parses (the copy-paste settings
 #      snippet must never ship malformed)
-#   5. launch smoke: the just-built ./SpeakySpeak.app stays alive 5s and leaves no fresh crash
-#      report. Skipped when SpeakySpeak is already running (we never quit a
-#      live deck out from under the user).
+#   5. launch smoke: a demo copy of the new build, silent, stays alive 5 s and
+#      leaves no fresh crash report (it runs beside the installed app)
+#   6. docs in sync and 7. the guide covers every control (below)
 set -u
 cd "$(dirname "$0")"
 FAILED=0
@@ -28,33 +25,28 @@ bash -n hooks/speak-reply.sh;                    res $? "bash -n speak-reply.sh"
 [ -f hooks/session-end.sh ] && { bash -n hooks/session-end.sh; res $? "bash -n session-end.sh"; }
 if [ -f hooks/tts-daemon.py ]; then python3 -m py_compile hooks/tts-daemon.py; res $? "py_compile tts-daemon.py"; fi
 
-step "2. build"
-./build.sh --no-install > /tmp/speakyspeak-verify-build.log 2>&1
-res $? "build.sh --no-install (log: /tmp/speakyspeak-verify-build.log)"
+step "2. build and the core tests (the new app, Version 3 on)"
+rebuild/Mac/build.sh --no-install > /tmp/speakyspeak-verify-build.log 2>&1
+res $? "rebuild/Mac/build.sh --no-install (log: /tmp/speakyspeak-verify-build.log)"
+( cd rebuild && swift test > /tmp/speakyspeak-verify-swift.log 2>&1 )
+res $? "swift test: the playlist rules, the library, the page, one voice (log: /tmp/speakyspeak-verify-swift.log)"
 
-step "3. hook-contract fixture tests"
+step "3. hook, install and update tests"
+# The frozen app's own tests (panel drag, tape, follow, play-smooth, phone
+# device, play one, pause-relaunch, mic, channel, SDK fallback) tested an app
+# that is no longer shipped; they stay in tests/ for its history, not run here.
 bash tests/run-hook-tests.sh
 res $? "tests/run-hook-tests.sh"
 bash tests/run-wire-tests.sh
 res $? "tests/run-wire-tests.sh (settings.json add-only merge)"
-bash tests/run-sdk-tests.sh
-res $? "tests/run-sdk-tests.sh (SDK fallback under Command Line Tools 27)"
-bash tests/run-panel-drag-test.sh
-res $? "tests/run-panel-drag-test.sh (the mini player still drags)"
 bash tests/run-update-tests.sh
 res $? "tests/run-update-tests.sh (updates keep the user's own changes)"
-bash -n scripts/update.sh && bash -n scripts/keep-edited-hooks.sh
-res $? "bash -n update.sh + keep-edited-hooks.sh"
-bash tests/guide-gate-test.sh
-res $? "tests/guide-gate-test.sh (the guide gate catches a planted gap)"
-bash tests/run-pause-relaunch-test.sh
-res $? "tests/run-pause-relaunch-test.sh (a pause survives a relaunch)"
-bash tests/run-mic-test.sh
-res $? "tests/run-mic-test.sh (quiet while another app has the mic on)"
+bash -n scripts/update.sh && bash -n scripts/keep-edited-hooks.sh && bash -n scripts/get-app.sh
+res $? "bash -n update.sh + keep-edited-hooks.sh + get-app.sh"
 bash tests/run-setup-tests.sh
 res $? "tests/run-setup-tests.sh (a stranger's install, in an empty home)"
-bash tests/run-channel-test.sh
-res $? "tests/run-channel-test.sh (the Claude strip follows the stable channel)"
+bash tests/guide-gate-test.sh
+res $? "tests/guide-gate-test.sh (the guide gate catches a planted gap)"
 
 step "4. INSTALL.md JSON blocks parse"
 JB=0; JBAD=0
@@ -75,19 +67,17 @@ echo "checked $JB json block(s), $JBAD bad"
 [ "$JB" -gt 0 ] && [ "$JBAD" -eq 0 ]; res $? "INSTALL.md json blocks"
 
 step "5. launch smoke"
-if pgrep -x SpeakySpeak >/dev/null 2>&1; then
-  echo "SpeakySpeak is already running — not quitting a live deck; smoke SKIPPED"
-  echo "--- PASS: launch smoke (skipped: app in use)"
-else
-  BEFORE=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
-  open "$PWD/SpeakySpeak.app"
-  sleep 5
-  ALIVE=0; pgrep -x SpeakySpeak >/dev/null 2>&1 && ALIVE=1
-  AFTER=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
-  osascript -e 'quit app "SpeakySpeak"' >/dev/null 2>&1
-  [ "$ALIVE" -eq 1 ] && [ "$AFTER" -le "$BEFORE" ]
-  res $? "app alive after 5s, no new crash report (alive=$ALIVE crashes:$BEFORE->$AFTER)"
-fi
+# a demo copy, silent, beside any running app: alive after 5 s, no new crash report
+APPB="$PWD/rebuild/Mac/build/Build/Products/Release/SpeakySpeak.app/Contents/MacOS/SpeakySpeak"
+BEFORE=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
+"$APPB" -demo -demoMany -silent >/dev/null 2>&1 &
+SMOKE=$!
+sleep 5
+ALIVE=0; kill -0 "$SMOKE" 2>/dev/null && ALIVE=1
+kill "$SMOKE" 2>/dev/null
+AFTER=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
+[ "$ALIVE" -eq 1 ] && [ "$AFTER" -le "$BEFORE" ]
+res $? "demo copy alive after 5s, no new crash report (alive=$ALIVE crashes:$BEFORE->$AFTER)"
 
 step "6. docs in sync"
 # Docs rot silently: the site advertised per-row reorder chevrons for hours
@@ -114,9 +104,10 @@ for f in README.md INSTALL.md setup.sh scripts/doctor.sh site/index.html site/ho
   [ -f "$f" ] || continue
   grep -q "15\.6" "$f" && grep -qi "command line tools" "$f" || { echo "  $f does not state the requirements (macOS 15.6, command line tools)"; DFAIL=$((DFAIL+1)); }
 done
-# the site's pill names the newest version (1.2.28 and 1.2.29 went out with it still on 1.2.27)
+# the site names the newest version (1.2.28 and 1.2.29 went out with its pill still on 1.2.27;
+# since the Version 3 site, 12/13, it says "Version N" by the Install button instead of a pill)
 if [ -f site/index.html ]; then
-  grep -q "new in $V<" site/index.html || { echo "  site/index.html's What's new pill is not on $V"; DFAIL=$((DFAIL+1)); }
+  grep -q -e "new in $V<" -e "Version $V\b" site/index.html || { echo "  site/index.html does not name Version $V"; DFAIL=$((DFAIL+1)); }
 fi
 
 # Phrases describing things the app no longer does. CHANGELOG is deliberately
@@ -158,12 +149,12 @@ Settings ▸ Appearance ▸ Glow|the glow was removed 2026-11-29
 RETIRED
 
 # the guide has to actually cover what Adam asked it to cover
-for must in "showMessageTimestamps" "speak-when" "Group by" "hi@speakyspeak.com"; do
+for must in "showMessageTimestamps" "speak-when" "Unheard, oldest first" "hi@speakyspeak.com"; do
   grep -q -- "$must" GUIDE.md || { echo "  GUIDE.md no longer mentions $must"; DFAIL=$((DFAIL+1)); }
 done
 
 # The guide keeps up with the app (Adam, 2026-10-04: "always make sure it's up
-# to date"). Every control the Settings window shows and every ~/.claude knob
+# to date"). Every control the app shows (tests/guide-coverage.py lists where) and every ~/.claude knob
 # the hook or the app reads must be named in GUIDE.md, and the copy the app
 # shows (Settings ▸ About ▸ How it works) must be this exact file. A new
 # setting with no guide entry fails the release here, not in a user's hands.
@@ -171,8 +162,8 @@ GUIDE_MISSING=$(python3 tests/guide-coverage.py)
 if [ -n "$GUIDE_MISSING" ]; then
   while IFS= read -r m; do echo "  GUIDE.md does not explain the $m"; DFAIL=$((DFAIL+1)); done <<< "$GUIDE_MISSING"
 fi
-cmp -s GUIDE.md SpeakySpeak.app/Contents/Resources/GUIDE.md \
-  || { echo "  the built app's GUIDE.md is not this GUIDE.md (build.sh copies it into Resources)"; DFAIL=$((DFAIL+1)); }
+# (the new app, Version 3, has no copy of the guide inside it; the old app's check
+# that its bundled GUIDE.md matched this one went with it)
 
 echo "docs checked: $(echo $DOCS | wc -w | tr -d ' ') file(s), $DFAIL problem(s)"
 [ "$DFAIL" -eq 0 ]; res $? "docs in sync"

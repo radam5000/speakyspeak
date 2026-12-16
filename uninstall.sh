@@ -38,5 +38,8 @@ rm -rf "$HOME/Applications/SpeakySpeak.app" "${SPEAKYSPEAK_SPEECH_ROOT:-/tmp/cla
 rm -f "$HOME/.claude/hooks/speak-reply.sh" "$HOME/.claude/hooks/session-end.sh" "$HOME/.claude/hooks/tts-daemon.py"
 for k in $KNOBS; do rm -f "$HOME/.claude/$k"; done
 defaults delete com.adamraabe.SpeakySpeak >/dev/null 2>&1
+defaults delete com.adamraabe.SpeakySpeak.next.mac >/dev/null 2>&1
+# the replies the app kept, its iCloud bookkeeping and its log (iCloud's copy stays in your iCloud)
+rm -rf "$HOME/Library/Application Support/SpeakySpeak" "$HOME/Library/Logs/SpeakySpeak"
 if [ "$KEEP" = 0 ] && command -v uv >/dev/null 2>&1; then uv tool uninstall mlx-audio >/dev/null 2>&1 && echo "The neural voice is removed. Its model (about 350 MB) stays in ~/.cache/huggingface."; fi
 echo "Done. Last, delete this folder: $PWD"

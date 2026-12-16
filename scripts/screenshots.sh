@@ -14,9 +14,12 @@
 #         before cropping. Crop boxes and the /howto data-URI re-inlining recipe live
 #         in site/howto's git history (commit 6f639ce and after).
 #
-# Demo cast rule: the sessions in seedDemo are the site's home-screen trio
-# (everething / events-site / markemark). Never let real or private content
-# into the staged pixels — Adam, 2026-08-25.
+# Demo cast rule: the sessions in seedDemo have plain names anyone gets at a
+# glance (website / newsletter / phone-app / docs; Adam 12/5), each its own
+# colour. Never let real or private content into the staged pixels (Adam,
+# 2026-08-25). Adam's own settings stay in force in a demo instance: pass
+# `-rate 1` (and `-hudVisibility always` for the mini player) as launch
+# arguments, which override them without writing them.
 set -euo pipefail
 OUT="${1:-/tmp/ss-demo/shots}"
 ROOT="$(mktemp -d /tmp/ss-shot-root.XXXX)"

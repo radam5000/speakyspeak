@@ -20,11 +20,11 @@ This doc is written as if Claude Code were running in a terminal, because that's
 - **Claude Code run through `claude -p` or the Agent SDK** — SpeakySpeak does not read these runs aloud by default, so scripts and scheduled jobs stay quiet. Check how YOU are running right now: `echo "$CLAUDE_CODE_ENTRYPOINT"`. `cli`, `claude-desktop`, `claude-vscode` or `local-agent` (or empty) is an ordinary chat surface and needs nothing. `sdk-cli`, `sdk-ts` or `sdk-py` means the user is chatting with you through an app that drives Claude that way: run `touch ~/.claude/speak-headless` before step 3, or its test stays silent. If the user mentions scripts or cron jobs that run `claude -p`, tell them those stay quiet on purpose.
 - **A setup that can't run Claude Code hooks at all** — the app itself doesn't care where audio comes from. It plays anything dropped into `/tmp/claude-speech/queue/` as `<epoch>-<sid>.m4a` plus a matching `.json` (the queue contract, documented in [README.md](README.md)). You can write a small producer for whatever tool the user has.
 
-When the install is done, tell the user this: the whole thing is a few plain shell scripts and one Swift file, and asking Claude to change it — the voice, the speed, when it speaks, which sessions it reads — is the intended way to customize it. Whenever you (now or later) change it for them:
+When the install is done, tell the user this: the hooks are a few plain shell scripts, and asking Claude to change it — the voice, the speed, when it speaks, which sessions it reads — is the intended way to customize it. Whenever you (now or later) change it for them:
 
-- **Prefer a knob.** Most wishes are a file in the Knobs section below or a Settings row, and those survive every update.
-- **Edit the clone, commit, reinstall.** Change files in the clone from step 1, `git commit` there with a plain message, then run `./install.sh`. Never edit the installed copies in `~/.claude/hooks/` or `~/Applications/`: every update overwrites them (install.sh keeps an edited hook aside as `<name>.mine-<date>`, but it stops running).
-- **Updates keep committed and uncommitted changes.** The in-app updater replays them on top of each new version. If one clashes, the update changes nothing and Settings ▸ About offers the user a prompt for you: rebase their commits onto `@{u}`, keep what their change was for, take the update everywhere else, run `./install.sh`.
+- **Prefer a knob.** Most wishes are a file in the Knobs section below, and those survive every update.
+- **Edit the clone, commit, reinstall.** Change files in the clone from step 1, `git commit` there with a plain message, then run `./install.sh`. Never edit the installed copies in `~/.claude/hooks/`: every update overwrites them (install.sh keeps an edited hook aside as `<name>.mine-<date>`, but it stops running).
+- **Updates keep committed and uncommitted changes.** The in-app updater replays them on top of each new version. If one clashes, the update changes nothing and the menu bar menu says the update failed. Then, in the clone: rebase their commits onto `@{u}`, keep what their change was for, take the update everywhere else, run `./install.sh`.
 
 ---
 
@@ -36,9 +36,9 @@ Before downloading anything, tell the user in a sentence or two what you are abo
 
 | You need | Why | If you don't have it |
 |---|---|---|
-| **A Mac on macOS 15.6 or newer** | The tools that build the app need it | System Settings ▸ General ▸ Software Update |
+| **A Mac on macOS 15.6 or newer** | The app needs it | System Settings ▸ General ▸ Software Update |
 | **Claude Code**, signed in, on this Mac: terminal, desktop app, VS Code or Cursor | Its replies are what you hear. Claude Code on the web, or over SSH on another machine, can't reach this Mac's speakers | [Get Claude Code](https://code.claude.com/docs) |
-| **Apple's command line tools**, free | They build the app on your Mac. Full Xcode works too, but you don't need it | Your Mac offers them: click Install. About 1.3 GB, and macOS may ask for your Mac password |
+| **Apple's command line tools**, free | They bring git, which gets SpeakySpeak and its updates. Full Xcode works too, but you don't need it | Your Mac offers them: click Install. About 1.3 GB, and macOS may ask for your Mac password |
 | **Internet, and about 1.5 GB free** (3 GB with Apple's tools) | The voice is downloaded once, then works offline | `./setup.sh --no-neural` skips it and uses the macOS voice |
 
 Optional: **Apple silicon** (M1 or newer) gets the neural voice; an Intel Mac uses the macOS voice. The neural voice speaks **English** only.
@@ -81,11 +81,11 @@ What it does, in order:
 
 1. **Checks this Mac** (`scripts/doctor.sh --before`) and stops with a line starting `FIX` if something is in the way. Do what the arrow under it says, then run `./setup.sh` again. If the fix needs the user's hands (a window to click, a system update), tell them exactly what to click.
 2. **Installs the neural voice** on Apple silicon: [uv](https://docs.astral.sh/uv/) into `~/.local/bin` if it is missing, then mlx-audio in its own folder, then the Kokoro model. If this fails, the macOS voice reads replies and everything else still installs. `./setup.sh --no-neural` skips it on purpose.
-3. **Builds the app** from source into `~/Applications/SpeakySpeak.app`, copies three scripts to `~/.claude/hooks/`, and adds four hooks to Claude Code's `settings.json`. It only adds: everything already in the file stays, and a backup is written next to it.
+3. **Gets the app**: downloads SpeakySpeak for this version from the repo's GitHub release, checks that Apple notarized it and that it is signed by its developer (nothing is installed if either check fails), and puts it in `~/Applications/SpeakySpeak.app`. Then it copies three scripts to `~/.claude/hooks/`, and adds four hooks to Claude Code's `settings.json`. It only adds: everything already in the file stays, and a backup is written next to it.
 4. **Opens the app and says hello out loud**, through the same queue replies use.
 5. **Checks the result.** The last lines should be `All good.` and `SpeakySpeak is installed.`
 
-Expected: exit code 0, and the user hears "Hi, I'm SpeakySpeak". A "Sy" icon is in the menu bar. If the exit code is 1, act on the `FIX` lines; `scripts/doctor.sh` runs the same check any time.
+Expected: exit code 0, and the user hears "Hi, I'm SpeakySpeak". A waveform icon is in the menu bar. If the exit code is 1, act on the `FIX` lines; `scripts/doctor.sh` runs the same check any time.
 
 ---
 
@@ -115,7 +115,7 @@ Do not attach other questions to this one. The whole install asks the user two t
 ## Logs
 
 - `/tmp/claude-speech/hook.log` — the Stop hook (per-reply render)
-- `/tmp/claude-speech/deck.log` — the app
+- `~/Library/Logs/SpeakySpeak/new.log` — the app
 - `/tmp/claude-speech/tts-daemon.log` — the warm Kokoro renderer (also `~/Library/Logs/speakyspeak-tts.out.log` / `.err.log` from the LaunchAgent)
 
 ---
@@ -129,13 +129,13 @@ Run `scripts/doctor.sh` first: it checks everything below that a machine can che
 | Audio plays but is much quieter than normal speech | The app was moved out of `~/Applications`, so the hook can't reach its encoder | Move it back to `~/Applications` |
 | ~3 second delay before every reply starts speaking | Warm TTS daemon isn't running, OR the daemon is fine but the **active voice isn't cached** — the daemon runs offline (`HF_HUB_OFFLINE=1`) and can't fetch a missing voice, so every render falls to the cold CLI. `tts-daemon.log` showing `IncompleteSnapshotError` with a `voices/*.safetensors` file confirms it | Cache the voice the hook actually uses: `V=$(cat ~/.claude/speak-voice-kokoro 2>/dev/null \|\| echo bf_lily); ~/.local/bin/mlx_audio.tts.generate --model mlx-community/Kokoro-82M-bf16 --voice "$V" --text ok --file_prefix /tmp/vfix --join_audio; rm -f /tmp/vfix*.wav`, then `launchctl kickstart -k gui/$(id -u)/com.adamraabe.speakyspeak-tts`; check `~/Library/Logs/speakyspeak-tts.err.log` for other crash detail |
 | No speech at all, and `/tmp/claude-speech/hook.log` has no new lines after a turn | Hook not registered in `~/.claude/settings.json`, or the session predates the registration on an older Claude Code | Run `bash scripts/wire-hooks.sh` from the repo and run `scripts/doctor.sh`; if still silent, start a **new** Claude Code session |
-| No speech at all, but `hook.log` shows the hook ran | `~/.claude/speak-off` exists (hard kill), or the app is muted | `rm -f ~/.claude/speak-off`; right-click the menu-bar icon and check Mute is off |
+| No speech at all, but `hook.log` shows the hook ran | `~/.claude/speak-off` exists (hard kill), or the app is muted | `rm -f ~/.claude/speak-off`; click the waveform in the menu bar and check it doesn't say Unmute all sessions |
 | No speech and no menu-bar icon | The user quit SpeakySpeak, which leaves `~/.claude/speak-quit` so replies stay silent until they open it again | `open ~/Applications/SpeakySpeak.app` (opening it deletes the file) |
 | Voice sounds robotic / like the built-in macOS voice | The neural voice isn't installed, or the active voice isn't cached (see the delay row above) | `./setup.sh` again; or, for a better macOS voice, System Settings → Accessibility → Spoken Content → System Voice (e.g. Ava Premium), which the hook finds automatically |
 | No menu-bar icon | App isn't running | `open ~/Applications/SpeakySpeak.app` |
 | Silent, and `hook.log` says `scripted run (sdk-cli) not read aloud` | The session runs through `claude -p` or the Agent SDK, which SpeakySpeak keeps quiet by default | `touch ~/.claude/speak-headless` |
-| Replies queue up (orange dot on the icon) but none plays, or one pauses by itself | Another app has the microphone on, and SpeakySpeak waits for it. `deck.log` says `microphone on: <app>` | Press play once to hear replies anyway, close the app that holds the microphone, or turn off Settings ▸ Speech ▸ "Pause while you dictate" |
-| "Update to X…" fails, or Settings says your copy has changes that clash | The clone has edits that touch the same lines as the update; the updater left it exactly as it was | Settings ▸ About ▸ "Copy the prompt for Claude", or by hand: in the clone, commit the edits, `git fetch && git rebase @{u}`, resolve, `./install.sh`. `/tmp/claude-speech/update.log` has the detail |
+| Replies line up but none plays, or one pauses by itself | After the app opens, nothing plays until play is pressed once. Or another app has the microphone on and SpeakySpeak waits for it: the player's foot says which app | Press play once; close the app that holds the microphone, or turn off the gear ▸ Settings ▸ "Pause while you dictate" |
+| "Update to Version N…" fails | The clone has edits that touch the same lines as the update; the updater left it exactly as it was | In the clone: commit the edits, `git fetch && git rebase @{u}`, resolve, `./install.sh`. `/tmp/claude-speech/update.log` has the detail |
 
 Still stuck after the table? Email **hi@speakyspeak.com** with the step that failed and the last lines of `/tmp/claude-speech/hook.log` — a human reads it and replies.
 
@@ -165,7 +165,7 @@ Still stuck after the table? Email **hi@speakyspeak.com** with the step that fai
 }
 ```
 
-`Stop` reads the reply when a turn ends. `PostToolUse` reads a long run as it happens, if the user turns that on (Settings ▸ Speech ▸ Read replies); otherwise it exits in milliseconds. `Notification` makes permission prompts audible. `SessionEnd` clears a finished session's played items.
+`Stop` reads the reply when a turn ends. `PostToolUse` reads a long run as it happens, if the user turns that on (the `speak-when` knob); otherwise it exits in milliseconds. `Notification` makes permission prompts audible. `SessionEnd` clears a finished session's played items.
 
 ---
 
@@ -173,31 +173,22 @@ Still stuck after the table? Email **hi@speakyspeak.com** with the step that fai
 
 All under `~/.claude/`, created by touching/writing the file — no file means default behavior.
 
+- `speak-when` — also Settings ▸ Speech ▸ Read replies: `end` (default: read when Claude finishes), `substantial` (read a long run as it works, skipping short lines), or `all`
 - `speak-off` — hard kill; touch this file to stop rendering entirely (`rm -f` to re-enable)
 - `speak-rate` — words per minute, `say` engine only
 - `speak-voice` — `say` voice name (e.g. `Ava (Premium)`); absent = best installed voice is auto-probed
-- `speak-voice-kokoro` — Kokoro voice id (default `bf_lily`; ~54 voices in the model card). New voices must be cached online once (the warm daemon runs offline) — `install.sh` handles the active voice, and auditioning a voice in Settings caches it too
+- `speak-voice-kokoro` — Kokoro voice id (default `bf_lily`; ~54 voices in the model card). New voices must be cached online once (the warm daemon runs offline): picking a voice in Settings ▸ Speech does that by itself; after setting the file by hand, run `./install.sh` again
 - `speak-engine` — force `say` or `kokoro`; absent = kokoro when installed, else say
 - `speak-headless` — exists = `claude -p` and Agent SDK runs are read aloud too (quiet by default); for users who chat through an app that drives `claude -p`
 - `speak-name-first` — exists = every reply opens with its session name
 
-### Optional: two Macs sharing one pair of AirPods
-
-If this Mac and another Mac both run SpeakySpeak and share AirPods, they can take turns instead of fighting over playback. On each Mac, write the *other* Mac's IP address to the file below. Any address the two Macs can reach each other on works — a Tailscale IP if they use Tailscale, otherwise the local network address (System Settings → Network → Wi-Fi → Details).
-
-```sh
-echo "<other-mac-ip>" > ~/.claude/speak-peer
-```
-
-Before auto-playing, each Mac asks the peer (TCP port 48765) and waits if the peer is currently speaking, so macOS's AirPods auto-switching hands off cleanly instead of overlapping. Manual plays (clicking a queued item) never wait. If the file is absent, the peer is off, or it's unreachable, the app just plays — this fails open and is skippable if only one Mac is in use. The listener stays off the local network: without the file it is on 127.0.0.1 only, and with it on the address that reaches the peer (the Tailscale one), answering only the peer.
-
 ---
 
-Full architecture, controls reference, and settings-window documentation: [README.md](README.md).
+Full architecture and the queue contract: [README.md](README.md). Every control: [GUIDE.md](GUIDE.md).
 
 ## Next: hand them the guide
 
-Installation done (step 4 asked and answered). Tell the user three things about the player: click the Sy in the menu bar to show or hide it, the two arrows at its top right switch between the small and the big one, and replies pause by themselves while another app uses the microphone (dictation, a call). Then point them at [GUIDE.md](GUIDE.md) and say what it covers: the suggested setup for running several sessions at once, and what every setting does. If they run more than one Claude Code session, the full deck's ⋯ menu, "Group by session: By session" plus "Play next: Oldest reply", is the single most useful thing in it.
+Installation done (step 4 asked and answered). Tell the user three things about the app: click the waveform in the menu bar, then **Show the player**, to see every reply with its text; after the app opens, nothing speaks until they press play once; and replies pause by themselves while another app uses the microphone (dictation, a call). Then point them at [GUIDE.md](GUIDE.md) and say what it covers: what every control does, and a suggested setup for running several sessions at once. If they run more than one Claude Code session, the Playlist's **Unheard, oldest first** (a backlog plays in the order it happened) and a reply's **Play this session** are the most useful things in it.
 
 ## Uninstall
 
@@ -205,4 +196,4 @@ Installation done (step 4 asked and answered). Tell the user three things about 
 ./uninstall.sh          # shows what it would remove
 ./uninstall.sh --yes    # removes it
 ```
-It takes out the app, its scripts, its four entries in `settings.json` (other hooks stay; a backup is kept), its settings and the neural voice. Then delete the clone.
+It takes out the app, its scripts, its four entries in `settings.json` (other hooks stay; a backup is kept), its settings, the replies it kept on this Mac and the neural voice. Replies already in the user's iCloud stay there until they remove them in their iCloud storage settings. Then delete the clone.

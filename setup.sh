@@ -8,7 +8,7 @@
 #
 # 1. checks this Mac (scripts/doctor.sh --before) and stops if something is in the way
 # 2. installs the neural voice (Apple silicon): uv if missing, then mlx-audio and its model
-# 3. builds and installs the app and the hooks (install.sh)
+# 3. gets the app (notarized, from the release) and installs it and the hooks (install.sh)
 # 4. opens the app and says hello out loud, through the same queue replies use
 # 5. checks the result (scripts/doctor.sh)
 #
@@ -74,19 +74,21 @@ else
   [ "$VOICE_OK" = 1 ] || echo "The neural voice did not install (details: /tmp/speakyspeak-voice.log). The macOS voice reads replies for now; run ./setup.sh again later to retry."
 fi
 
-say_step "3 of 5  Building and installing the app"
+say_step "3 of 5  Getting and installing the app"
 if ! ./install.sh >/tmp/speakyspeak-install.log 2>&1; then
   echo "This step failed. The last lines of /tmp/speakyspeak-install.log:"; tail -15 /tmp/speakyspeak-install.log; exit 1
 fi
 grep -E '^(Installed|Registered|Claude Code hooks|Could not|NOTE|Warm TTS|WARNING)' /tmp/speakyspeak-install.log
 
 say_step "4 of 5  Saying hello"
-open "$HOME/Applications/SpeakySpeak.app" || { echo "The app did not open."; exit 1; }
+# -armNow: a fresh install plays at once (after this, as every launch, nothing
+# speaks by itself until play is pressed once)
+open "$HOME/Applications/SpeakySpeak.app" --args -armNow || { echo "The app did not open."; exit 1; }
 for _ in $(seq 1 40); do pgrep -x SpeakySpeak >/dev/null 2>&1 && break; sleep 0.25; done
 Q="${SPEAKYSPEAK_SPEECH_ROOT:-/tmp/claude-speech}/queue"; mkdir -p "$Q"
 if [ "$HELLO" = 1 ]; then
   ID="$(date +%s)-setup000"
-  TEXT="Hi, I'm SpeakySpeak. From now on I'll read Claude's replies to you, one at a time. Click the S Y in your menu bar to show or hide me."
+  TEXT="Hi, I'm SpeakySpeak. From now on I'll read Claude's replies to you, one at a time. Click the waveform in your menu bar to show me."
   T=$(mktemp -d)
   if [ "$VOICE_OK" = 1 ] && [ "$NEURAL" = 1 ] && [ -x "$KOKORO" ]; then
     "$KOKORO" --model mlx-community/Kokoro-82M-bf16 --voice "$V" --join_audio --file_prefix "$T/hi" --text "$TEXT" >/dev/null 2>&1
@@ -98,10 +100,11 @@ if [ "$HELLO" = 1 ]; then
         '{session:"setup000",project:"SpeakySpeak",title:"SpeakySpeak",preview:$t,text:$t,created:$c}' > "$Q/.tmp-$ID.json" \
     && mv "$Q/.tmp-$ID.json" "$Q/$ID.json"
   rm -rf "$T"
-  D="${SPEAKYSPEAK_SPEECH_ROOT:-/tmp/claude-speech}/deck.log"; PLAYED=0
-  for _ in $(seq 1 40); do grep -aq "playing $ID" "$D" 2>/dev/null && { PLAYED=1; break; }; sleep 0.25; done
+  # the app's log since Version 3; deck.log was the old app's (and the tests' stand-in)
+  D="${SPEAKYSPEAK_SPEECH_ROOT:-/tmp/claude-speech}/deck.log"; L="$HOME/Library/Logs/SpeakySpeak/new.log"; PLAYED=0
+  for _ in $(seq 1 40); do grep -aqs "playing $ID" "$D" "$L" && { PLAYED=1; break; }; sleep 0.25; done
   if [ "$PLAYED" = 1 ]; then echo "You should hear it now."
-  else echo "It is in the list but has not started (muted, paused, or another app is using the microphone). Click the Sy in the menu bar and press play."; fi
+  else echo "It is in the list but has not started (muted, paused, or another app is using the microphone). Click the waveform in the menu bar, then Play."; fi
 else echo "Skipped (--quiet)."; fi
 
 say_step "5 of 5  Checking the result"

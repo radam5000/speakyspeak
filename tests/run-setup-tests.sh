@@ -8,7 +8,9 @@
 # from nothing by hand for 1.2.30 (see setup.sh, --exclude-newer).
 set -u
 cd "$(dirname "$0")/.."
-[ -x SpeakySpeak.app/Contents/MacOS/SpeakySpeak ] || { echo "FAIL: no built app (run ./build.sh --no-install)"; exit 1; }
+# the new app (Version 3): a build of rebuild/Mac, put in place by install.sh as a test copy
+NEWAPP="$PWD/rebuild/Mac/build/Build/Products/Release/SpeakySpeak.app"
+[ -x "$NEWAPP/Contents/MacOS/SpeakySpeak" ] || { echo "FAIL: no built app (run rebuild/Mac/build.sh --no-install)"; exit 1; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "  ok   - $1"; }
@@ -19,13 +21,12 @@ H="$T/home"; ST="$T/stub"; SRC="$T/src"; mkdir -p "$H/.claude" "$ST" "$SRC" "$T/
 cp -R setup.sh uninstall.sh install.sh VERSION GUIDE.md scripts hooks "$SRC/"
 # the voice env is never fetched here; Homebrew is hidden so nothing leaks in
 for f in setup.sh uninstall.sh scripts/doctor.sh hooks/speak-reply.sh; do sed -i '' 's#:/opt/homebrew/bin:/usr/local/bin##g' "$SRC/$f"; done
-printf '#!/bin/bash\nmkdir -p "$HOME/Applications"; rm -rf "$HOME/Applications/SpeakySpeak.app"; cp -R "%s" "$HOME/Applications/"; echo "Installed $HOME/Applications/SpeakySpeak.app"\n' "$PWD/SpeakySpeak.app" > "$SRC/build.sh"; chmod +x "$SRC/build.sh"
 printf '#!/bin/bash\ncase "$1" in read) [ "$2" = -g ] && printf "(\\n    \\"%%s\\"\\n)\\n" "${FAKE_LANG:-en-US}"; [ "$2" = -g ] || exit 1;; esac\nexit 0\n' > "$ST/defaults"
 printf '#!/bin/bash\nexit 0\n' | tee "$ST/launchctl" "$ST/pkill" "$ST/pgrep" >/dev/null
 # "open" stands in for the deck: anything queued counts as played
 printf '#!/bin/bash\n(for i in $(seq 1 60); do for j in "%s"/queue/*.json; do [ -f "$j" ] && echo "playing $(basename "$j" .json)" >> "%s/deck.log" && exit; done; sleep 0.2; done) >/dev/null 2>&1 &\n' "$T/root" "$T/root" > "$ST/open"
 chmod +x "$ST"/*
-run() { env -i HOME="$H" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH="$ST:/usr/bin:/bin:/usr/sbin:/sbin" SPEAKYSPEAK_SPEECH_ROOT="$T/root" ${X:-A=1} ${X2:-A=1} "$@" > "$T/out" 2>&1; }
+run() { env -i HOME="$H" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" PATH="$ST:/usr/bin:/bin:/usr/sbin:/sbin" SPEAKYSPEAK_SPEECH_ROOT="$T/root" SPEAKYSPEAK_TEST_APP="$NEWAPP" ${X:-A=1} ${X2:-A=1} "$@" > "$T/out" 2>&1; }
 cd "$SRC"
 
 echo "doctor: problems are named with their fix"

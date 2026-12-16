@@ -75,7 +75,8 @@ if [ "$BEFORE" = 1 ]; then echo; [ "$BAD" = 0 ] && echo "Ready to install." || e
 
 echo; echo "SpeakySpeak"
 APP="$HOME/Applications/SpeakySpeak.app"
-if [ -x "$APP/Contents/MacOS/SpeakySpeak" ]; then ok "the app is installed ($(cat "$APP/Contents/Resources/VERSION" 2>/dev/null))"
+V=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" "$APP/Contents/Info.plist" 2>/dev/null || cat "$APP/Contents/Resources/VERSION" 2>/dev/null)
+if [ -x "$APP/Contents/MacOS/SpeakySpeak" ]; then ok "the app is installed (Version $V)"
 else fix "the app is not in ~/Applications" "run ./setup.sh"; fi
 if pgrep -x SpeakySpeak >/dev/null 2>&1; then ok "it is running"
 elif [ -f "$HOME/.claude/speak-quit" ]; then fix "it was quit, so replies stay silent" "run: open ~/Applications/SpeakySpeak.app"
@@ -89,7 +90,7 @@ for e in Stop PostToolUse Notification SessionEnd; do
 done
 [ -z "$evs" ] && ok "Claude Code calls it (4 hooks)" || fix "Claude Code does not call it for:$evs" "run: bash scripts/wire-hooks.sh"
 [ -f "$HOME/.claude/speak-off" ] && fix "speech is switched off" "run: rm ~/.claude/speak-off   (or Settings > Speech > Speak Claude's replies)"
-[ "$(defaults read com.adamraabe.SpeakySpeak muted 2>/dev/null)" = 1 ] && note "it is muted: click the speaker on the player"
+{ [ "$(defaults read com.adamraabe.SpeakySpeak.next.mac allMuted 2>/dev/null)" = 1 ] || [ "$(defaults read com.adamraabe.SpeakySpeak muted 2>/dev/null)" = 1 ]; } && note "every session is muted: menu bar waveform > Unmute all sessions"
 if [ -x "$HOME/.local/bin/mlx_audio.tts.generate" ]; then
   a=/tmp/claude-speech/render/daemon.alive
   if [ -f "$a" ] && [ $(( $(date +%s) - $(/usr/bin/stat -f %m "$a") )) -le 10 ]; then ok "the neural voice is ready"
@@ -97,7 +98,7 @@ if [ -x "$HOME/.local/bin/mlx_audio.tts.generate" ]; then
 else note "the neural voice is not installed; replies use the macOS voice"; fi
 last=$(grep -a ' spoke ' /tmp/claude-speech/hook.log 2>/dev/null | tail -1 | sed 's/ [0-9a-f]\{8\} spoke .*//')
 [ -n "$last" ] && ok "last reply read aloud: $last" || note "no reply has been read aloud yet"
-m=$(grep -aE 'microphone (on|off)' /tmp/claude-speech/deck.log 2>/dev/null | tail -1)
+m=$(grep -ahE 'microphone (on|off)' /tmp/claude-speech/deck.log "$HOME/Library/Logs/SpeakySpeak/new.log" 2>/dev/null | tail -1)
 case "$m" in *"microphone on:"*) note "replies wait while another app uses the microphone (${m##*microphone on: }); press play to hear them anyway" ;; esac
 echo; [ "$BAD" = 0 ] && echo "All good." || echo "See the FIX lines above."
 exit "$BAD"

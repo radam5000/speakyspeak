@@ -50,7 +50,9 @@ cat > "$STUB/afplay" <<'EOF'
 #!/bin/bash
 exit 0
 EOF
-chmod +x "$STUB/say" "$STUB/open" "$STUB/afplay"
+# the app "isn't running" in these tests, whatever this Mac has open
+printf '#!/bin/bash\nexit 0\n' > "$STUB/lsappinfo"
+chmod +x "$STUB/say" "$STUB/open" "$STUB/afplay" "$STUB/lsappinfo"
 
 SID_FULL="fixturesession0001"
 SID=$(printf '%s' "$SID_FULL" | cut -c1-8)   # fixtures
@@ -334,6 +336,23 @@ grep -q "nothing speakable after cleaning" "$R13/hook.log" 2>/dev/null \
 [ "$(cat "$R13/.seen-$SID" 2>/dev/null)" = "a1" ] \
   && ok ".seen advanced past the skipped reply" || bad ".seen not advanced — later Stops will re-poll this reply"
 
+# --- test 13b: a block handed over to paste is spoken; a command is not ----
+echo "test 13b: prose in a PASTE THIS block is spoken, a pasted command is not"
+R13b="$TDIR/root13b"; T13b="$TDIR/t13b.jsonl"
+{ e_user u1 "do the thing"
+  e_text a1 'For the main session:\n\n===== PASTE THIS =====\n```\nGo. Build it in your own copy.\nThen tell me.\n```\n===== END PASTE =====\n\nAnd to put them back:\n\n===== PASTE THIS =====\n```\nmv /tmp/a/* /tmp/b/\n```\n===== END PASTE =====\n\nDone.'
+} > "$T13b"
+run_hook "$T13b" "$R13b"
+Q13b=$(qtext "$R13b" | untime | tr "\n" " " | sed -E "s/ +/ /g")
+case $Q13b in
+  *"Paste this: Go. Build it in your own copy. Then tell me."*) ok "the paste block was spoken after \"Paste this:\"" ;;
+  *) bad "paste block not spoken: $Q13b" ;;
+esac
+case $Q13b in
+  *mv*|*PASTE*|*=====*) bad "a marker or the pasted command was spoken: $Q13b" ;;
+  *) ok "markers and the pasted command stayed silent" ;;
+esac
+
 # --- test 14: a permission prompt is chimed and spoken, never .seen-marked --
 # Notification hooks carry no transcript text; the prompt must queue as a
 # normal item whose text names the session and repeats Claude Code's message,
@@ -442,6 +461,17 @@ printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s"}' "$T2" "$SID_FULL"
   | env HOME="$THOME" PATH="$MV:$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$R20" bash "$HOOK"
 grep -q 'open -g -b com.adamraabe.SpeakySpeak' "$TDIR/calls20" 2>/dev/null && ok "fell back to the bundle id" || bad "no bundle-id open: $(cat "$TDIR/calls20" 2>/dev/null)"
 grep -q '^afplay .*\.m4a' "$TDIR/calls20" 2>/dev/null && bad "afplay played it too (two voices)" || ok "no afplay double play"
+
+# --- test 20b: a running app is left alone (F-0012) --------------------------
+# `open` tells a running app to show its window again, so a closed player came
+# back with every reply.
+echo "test 20b: no open while the app is running"
+printf '#!/bin/bash\necho "ASN:0x0-0x1-\\"SpeakySpeak\\":"\n' > "$MV/lsappinfo"; chmod +x "$MV/lsappinfo"
+rm -f "$TDIR/calls20"; R20B="$TDIR/root20b"; fresh_t2
+printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s"}' "$T2" "$SID_FULL" "$PROJ" \
+  | env HOME="$THOME" PATH="$MV:$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$R20B" bash "$HOOK"
+ls "$R20B/queue/"*.json >/dev/null 2>&1 && ok "still queued" || bad "nothing queued"
+[ -e "$TDIR/calls20" ] && bad "called: $(cat "$TDIR/calls20")" || ok "no open, no afplay"
 
 # --- test 21: tables, relative paths and ASCII arrows read cleanly ----------
 echo "test 21: table rules dropped, relative file paths shortened, -> read as 'to'"

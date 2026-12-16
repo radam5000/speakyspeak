@@ -74,10 +74,12 @@ R="$TMP/r2"
 mkdir -p "$R"; touch "$R/mic"
 reply "$R" "$((NOW-4))-ccc" $((NOW-4)) ccc
 launch "$R"
-waitfor "$R" "for the microphone: $((NOW-4))-ccc"; check $? "held before it sounded"
+# held before it starts (the mic flags are read off the main thread since 12/7,
+# and usually answer before the start) or just after, before any sound
+waitfor "$R" "for the microphone: $((NOW-4))-ccc\|autoplay held: the microphone is on"; check $? "held before it sounded"
 sleep 1.5
 rm "$R/mic"
-waitfor "$R" "carrying on with $((NOW-4))-ccc"; check $? "the mic off: it started"
+waitfor "$R" "carrying on with $((NOW-4))-ccc\|playing $((NOW-4))-ccc"; check $? "the mic off: it started"
 stop
 
 echo "3. the mic is on and you press play"
@@ -85,7 +87,7 @@ R="$TMP/r3"
 mkdir -p "$R"; touch "$R/mic"
 reply "$R" "$((NOW-3))-ddd" $((NOW-3)) ddd
 launch "$R"
-waitfor "$R" "for the microphone: $((NOW-3))-ddd"; check $? "held before it sounded"
+waitfor "$R" "for the microphone: $((NOW-3))-ddd\|autoplay held: the microphone is on"; check $? "held before it sounded"
 touch "$R/press"
 waitfor "$R" "playing anyway"; check $? "the press of play won"
 sleep 1.5

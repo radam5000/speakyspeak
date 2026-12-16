@@ -2,6 +2,38 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 3 (build 849, 2026-12-16)
+
+A new app, rebuilt from the ground up. The hooks and the voice are the same; everything you see and click is new.
+
+**Read along, side by side.** The list of replies and the read-along page sit next to each other in one window. The passage being spoken is lit, and an orange ring marks the reply playing in both. When it is out of sight, a soft glow at the edge and a small orange arrow point the way back.
+
+**One question for the Playlist.** What plays next? **New replies only**, **Unheard, oldest first**, **Down the list** (heard or not) or **One reply, then stop**. Two switches in the gear menu change the list itself: **Hide heard replies** and **Group by session** (each session's replies together, in the order written). Your old choices carry over to the nearest answer.
+
+**A reply's own menu** has **Play again**, **Play this session** (one session's replies in the order they were written) and **Mute this session**.
+
+**In a narrow window**, with the list out of sight, NOW and NEXT at the foot show what's playing and what comes after. Click one to play it.
+
+**A closed window stays closed.** The player no longer comes back with every new reply (F-0012).
+
+**Your iPhone and iPad, through your own iCloud.** Every reply is saved to your private iCloud, ready for the SpeakySpeak app for iPhone and iPad (coming soon).
+
+**One device has the audio.** A light at the top says which. The buttons on every device control that one, and the audio moves only when you tap **Play audio here**.
+
+**Settings are the same everywhere.** One Settings page on the Mac, iPhone and iPad, and a choice made on one is made on all. Replies you remove or clear on one go from all of them too.
+
+**A pause stays a pause.** New replies wait, with a count, until you press play.
+
+**Signed and notarized.** The install now downloads the app, signed and notarized by Apple, instead of building it on your Mac. It still updates itself once a day.
+
+**Pick the voice in Settings.** Settings ▸ Speech has the voice, with 27 to choose from, each saying its own name when you pick it, and **Read replies**: when Claude finishes, or as it works.
+
+**Keys.** Space plays and pauses, the left and right arrows move 10 seconds, the up and down arrows move to the reply above or below, and ⌘Z undoes a click that moved the voice.
+
+**Still here:** replies pause while you dictate, Quit means quit, and Report an issue fills in your version.
+
+**Gone for now:** the mini player and the Claude usage strip.
+
 ## 2 (build 586, 2026-12-05)
 
 Version numbers are whole numbers from now on, one for each release, and every build has its own number, shown in Settings ▸ About as "Version 2 (build 586)".

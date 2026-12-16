@@ -37,6 +37,10 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 	<true/>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>SpeakySpeak lets your iPhone and iPad find this Mac on the same Wi-Fi, so they can follow what plays here.</string>
+	<key>NSBonjourServices</key>
+	<array><string>_speakyspeak._tcp</string></array>
 </dict>
 </plist>
 PLIST
@@ -64,8 +68,60 @@ cp GUIDE.md "$APP/Contents/Resources/GUIDE.md"
 # default fails its probe. Why + the failure it fixes: scripts/pick-sdk.sh.
 SDK=$(bash scripts/pick-sdk.sh) || exit 1
 SDKFLAG=(); [ -n "$SDK" ] && SDKFLAG=(-sdk "$SDK")
-swiftc -O ${SDKFLAG[@]+"${SDKFLAG[@]}"} -target "$(uname -m)-apple-macosx14.0" main.swift -o "$APP/Contents/MacOS/SpeakySpeak"
-codesign --force -s - "$APP"
+# shared/: Swift the Mac app and the iPhone and iPad app both build (12/6:
+# the Tape's model first; docs/TAPE-BUILD.md). main.swift stays the entry point.
+swiftc -O ${SDKFLAG[@]+"${SDKFLAG[@]}"} -target "$(uname -m)-apple-macosx14.0" main.swift shared/*.swift -o "$APP/Contents/MacOS/SpeakySpeak"
+# Signing. A Mac that holds the team's iCloud profile for this app (made by
+# Xcode, 12/5: "Mac Team Provisioning Profile: com.adamraabe.SpeakySpeak")
+# signs with it, so the app may use the user's iCloud (CloudSync in
+# main.swift). Any other Mac, and SPEAKYSPEAK_ADHOC=1, signs ad hoc as
+# before: the app then runs without iCloud and never touches CloudKit.
+SIGNED=""
+if [ -z "${SPEAKYSPEAK_ADHOC:-}" ]; then
+  SIGNED=$(/usr/bin/python3 - <<'PY' 2>/dev/null || true
+import glob, os, plistlib, subprocess, hashlib, datetime
+want = "Mac Team Provisioning Profile: com.adamraabe.SpeakySpeak"
+ids = subprocess.run(["security", "find-identity", "-v", "-p", "codesigning"], capture_output=True, text=True).stdout
+for f in sorted(glob.glob(os.path.expanduser("~/Library/Developer/Xcode/UserData/Provisioning Profiles/*.provisionprofile")), key=os.path.getmtime, reverse=True):
+    raw = subprocess.run(["security", "cms", "-D", "-i", f], capture_output=True).stdout
+    try: p = plistlib.loads(raw)
+    except Exception: continue
+    if p.get("Name") != want or p["ExpirationDate"] < datetime.datetime.now(): continue
+    for c in p["DeveloperCertificates"]:
+        sha = hashlib.sha1(c).hexdigest().upper()
+        if sha in ids:
+            print(sha + "\t" + f); raise SystemExit
+PY
+)
+fi
+if [ -n "$SIGNED" ]; then
+  SHA=${SIGNED%%$'\t'*}; PROFILE=${SIGNED#*$'\t'}
+  cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+  ENT=$(mktemp -t speakyspeak-ent)
+  cat > "$ENT" <<ENTS
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.application-identifier</key>
+	<string>878A8G2XHU.com.adamraabe.SpeakySpeak</string>
+	<key>com.apple.developer.team-identifier</key>
+	<string>878A8G2XHU</string>
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array><string>iCloud.com.adamraabe.SpeakySpeak</string></array>
+	<key>com.apple.developer.icloud-services</key>
+	<array><string>CloudKit</string></array>
+	<key>com.apple.developer.aps-environment</key>
+	<string>development</string>
+</dict>
+</plist>
+ENTS
+  codesign --force -s "$SHA" --entitlements "$ENT" "$APP"
+  rm -f "$ENT"
+  echo "Signed with the team's iCloud profile"
+else
+  codesign --force -s - "$APP"
+fi
 [ "$INSTALL" = 1 ] || { echo "Built $PWD/$APP (not installed)"; exit 0; }
 
 mkdir -p "$HOME/Applications"

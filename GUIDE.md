@@ -1,16 +1,19 @@
 # SpeakySpeak: the full guide
 
-Install instructions are in [INSTALL.md](INSTALL.md), and [speakyspeak.com/howto](https://speakyspeak.com/howto) is the five-minute visual tour with real screenshots. This is the full reference for after it's running: how to set up Claude Code so listening actually works, and what every setting does.
+Install instructions are in [INSTALL.md](INSTALL.md). This is the full reference for after it's running: how a reply gets from Claude to your ears, what every control does, and how to set up Claude Code so listening actually works.
 
 - [How SpeakySpeak works](#how-speakyspeak-works)
-- [The player, in two sizes](#the-player-in-two-sizes)
+- [The player](#the-player)
+- [The Playlist](#the-playlist)
+- [A reply's own menu](#a-replys-own-menu)
+- [The gear menu](#the-gear-menu)
+- [The menu bar](#the-menu-bar)
+- [Keys](#keys)
 - [When you talk](#when-you-talk)
-- [Set this up first](#set-this-up-first)
+- [Settings](#settings)
+- [Plain text knobs](#plain-text-knobs)
 - [Timestamps in your replies](#timestamps-in-your-replies)
 - [A suggested way to work](#a-suggested-way-to-work)
-- [Every setting, explained](#every-setting-explained)
-- [The ⋯ menu](#the--menu)
-- [Plain text knobs](#plain-text-knobs)
 - [Changing it yourself](#changing-it-yourself)
 - [When something seems wrong](#when-something-seems-wrong)
 - [Feedback: how to reach me and what happens next](#feedback-how-to-reach-me-and-what-happens-next)
@@ -19,70 +22,160 @@ Install instructions are in [INSTALL.md](INSTALL.md), and [speakyspeak.com/howto
 
 The whole trip, from Claude finishing a reply to you hearing it:
 
-1. **Claude Code finishes a reply.** Claude Code runs a small script at that moment, a Stop hook that install.sh put in `~/.claude/hooks/speak-reply.sh`. In the "as it works" read modes it also runs after each tool call, so long runs are read as they happen. When Claude is waiting on you (a permission question, say), it plays a chime and queues "Waiting on you in" plus the session name.
+1. **Claude Code finishes a reply.** Claude Code runs a small script at that moment, a Stop hook that the install put in `~/.claude/hooks/speak-reply.sh`. If you choose to hear Claude as it works (`speak-when`, below), it also runs after each tool call, so long runs are read as they happen. When Claude is waiting on you (a permission question, say), it plays a chime and queues "Waiting on you in" plus the session name.
 2. **The hook picks the words.** It reads the session's transcript and takes everything Claude wrote since your last message, so a reply split around a tool call is read in one piece and nothing is read twice.
-3. **It cleans them up for listening.** Code blocks are dropped. Links read as their text, bare web addresses as "link", file paths as just the file name, slash commands as words ("code review"), arrows as "to", and emoji and markdown symbols disappear. The reply opens with the time it finished, and with the session name too if you turn that on.
-4. **Your Mac turns it into audio.** With the Kokoro neural voice installed, a small always-on helper renders it in about half a second; otherwise the macOS voice reads it. The audio is evened out to normal speech loudness. Rendering happens on your Mac: the text of your replies never leaves it.
-5. **It joins the queue.** Each reply becomes an audio file plus a note with its session, time and text in `/tmp/claude-speech/queue/`.
-6. **The deck plays them, one at a time.** The menu-bar icon turns orange with bars moving over it while a reply plays, and is crossed out when nothing will be heard, with an orange dot if replies are waiting. Nothing ever talks over anything else, and ⌃⌥⌘Space silences the current reply from any app. See [The player, in two sizes](#the-player-in-two-sizes) and [When you talk](#when-you-talk).
+3. **It cleans them up for listening.** Code blocks are dropped, except text Claude hands you to paste (a block under a `===== PASTE THIS =====` line): that is read after "Paste this:", unless it is a command. Links read as their text, bare web addresses as "link", file paths as just the file name, slash commands as words ("code review"), arrows as "to", and emoji and markdown symbols disappear. The reply opens with the time it finished, and with the session name too if you turn that on.
+4. **Your Mac turns it into audio.** With the Kokoro neural voice installed, a small always-on helper renders it in about half a second; otherwise the macOS voice reads it. The audio is evened out to normal speech loudness. Rendering happens on your Mac.
+5. **The app plays it.** SpeakySpeak lives in your menu bar (a waveform) and in one window, the player. Replies play one at a time, never over each other, in the order the [Playlist](#the-playlist) says.
 
-A few things sit around that loop:
+**Your iPhone and iPad.** Each reply, its words and its audio, is also saved to your own iCloud, in SpeakySpeak's private space that only your Apple ID can read. That is how the SpeakySpeak app for iPhone and iPad (coming soon) shows the same replies, and how heard and not heard stay the same on every device. 
 
-- **The Claude strip** (optional, Settings ▸ Player ▸ Show Claude usage and status). Along the bottom of the deck and the mini player: three dials for your plan usage, three dots for status.claude.com, and your Claude Code version. It asks Anthropic for your usage with your own Claude Code sign-in, every 5 minutes. Click anywhere on it to open a drawer below with the details: when each limit resets, each service's status, and a link to what's new. A blue NEW badge means Claude Code just updated itself, or a newer one is out than the one you have. The circular arrow checks everything again right away, reading the newest Claude Code version straight from GitHub. If your Claude Code is on the stable channel (`autoUpdatesChannel` in its settings), "newer" means npm's stable version instead, so it only tells you about a version you can install.
-- **Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, an ↑ appears next to the menu-bar icon and Settings ▸ About has an Update button. It pulls the new version into the folder you installed from, rebuilds and relaunches in about a minute, and keeps any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). A reply you paused stays paused through the relaunch, at the same spot, so an update never starts talking by itself.
-- **Two Macs, one pair of AirPods.** Put the other Mac's Tailscale address in `~/.claude/speak-peer` on each. Before one starts a reply by itself, it asks the other whether it is speaking and waits its turn; if both want to start at the same moment, one goes first. This needs Tailscale running on both Macs: if one can't reach the other, each speaks as if it were alone.
+**One device has the audio.** Every sound comes from one of your devices, and it stays that one until you move it. The line at the top of the app says which: a green light, "Playing from this Mac", on the device with the audio, and a red one, "Playing from" and its name, on all the others. Play, pause, next, speed, the scrubber and a tap on a reply or a sentence do the same thing wherever you press them: they act on the device with the audio. To hear it on the one in your hand, tap **Play audio here**: it goes on from the same word and the other goes quiet. Nothing else ever moves it. The other devices follow along, with the same reply ringed and the same words lit. AirPods, headphones and the lock screen control the device with the audio.
 
-- **Your iPhone (in testing, not released yet).** With your iPhone's Tailscale address in `~/.claude/speak-phone`, the app answers that phone, and only that phone, over Tailscale: the SpeakySpeak iPhone app shows every reply of the last 7 days, newest on top, heard ones dimmed, controls the deck, and with "Play on iPhone" plays the replies itself while this Mac queues silently. Heard, not heard and removed stay the same on both. The sound follows the play button: press play on the iPhone and the replies play there while this Mac goes quiet; press play on this Mac (or click a reply) and they come back here, from the same word. Pause only pauses, so the iPhone can sit beside you showing the text while the Mac plays. The header pill says where replies play. No file means none of this runs.
+**What to expect away from home.** On the same Wi-Fi a tap acts at once (the iPhone and iPad ask once to find devices on your local network: say Allow). Elsewhere it goes through iCloud and can take from a few seconds to about 20. A device with the audio that goes to sleep says so ("iPhone is asleep"): a tap may still wake it. If it's off or out of reach, the line says it can't be reached, and you can open SpeakySpeak on it or tap **Play audio here**. A small message says so when it happens, then fades. Only your own devices join in: each first proves it holds a key kept in your iCloud, so on a cafe's or a hotel's Wi-Fi nobody else can see what plays or change it.
 
-What leaves your Mac: the daily update check, and, only if you turn on the Claude strip, the usage, status and Claude Code version checks. If you set up `speak-phone`, your replies go to your own iPhone over your own Tailscale network. The app sends nothing about you or your replies anywhere else.
+Signed out of iCloud, or with iCloud off for SpeakySpeak, the Mac works exactly the same on its own.
 
-## The player, in two sizes
+**Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, the menu bar menu says **Update to Version N…**. It updates the folder you installed from, gets the new app (signed and notarized by Apple), and relaunches in about a minute, keeping any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). A reply you paused stays paused through the relaunch.
 
-There is one player. It is either small (the mini player) or big (the full deck, which adds the list of what's next), never both at once.
+What leaves your Mac: the daily update check and the app download (both from GitHub), and your replies to your own private iCloud. The app sends nothing about you or your replies anywhere else. There is no telemetry.
 
-| Control | What it does |
+## The player
+
+One window. Open it from the menu bar (**Show the player**). It has two parts, the list of replies and the read-along page, side by side when the window is wide and one at a time when it is narrow.
+
+- **The list**: every reply, newest on top, with its session's name, the time it finished and how long it plays. A filled dot means not heard; a heard reply has a ✓ and fades back. Each session has its own soft colour.
+- **The read-along page**: every reply on one page, in the list's order, laid out as Claude wrote it (lists, headings, code), each in its own box. The passage being spoken is lit, and the page follows the voice, on into the next reply when it starts. Scroll it yourself and it stays where you put it for a few seconds, then goes back to the voice.
+- **The orange ring** marks the reply playing (or the one you picked), round its row in the list and round its box on the page. When it is out of sight, a soft orange glow at the top or bottom edge says which way it is, and a small orange arrow at the foot points to it (with the list and the page side by side, on the line between them). Click the arrow to go back to it; if its session is folded, the arrow opens it on the way. A folded session whose heading is in sight needs no arrow: the heading stands in for the reply. **Back to what's playing** (in the gear menu) brings everything back to it.
+- **Clicking**: click a reply, in the list or anywhere in its box on the page, and the ring moves to it. If something is playing, it plays now; if nothing is, it waits there for you to press play, so you can read in a quiet room. A double-click plays. Click a passage on the page to play from there. Moved by accident? **⌘Z** goes back to where you were.
+- **Narrow window**: the list first. Click a reply to open its page. To go back to the list, swipe right with two fingers on the trackpad (on the iPhone and iPad, swipe from the left edge).
+
+**At the foot**, a line and seven buttons:
+
+- **NOW and NEXT** (only when the window is narrow, so the list isn't beside the page): the reply playing, then the ones that play after it, as small pills you can click to play. Slide them sideways to see more; they slide back after 30 seconds. When nothing more will play by itself, the line says why ("Stops after this reply", "Paused. New replies wait until you press play.").
+- **The scrubber**: where you are in the reply. Drag or click to move.
+- **Speed**: a small dial, the needle straight up at 1×. Click it to pick a speed from 0.75× to 2×.
+- **Playlist**: how replies play next. See [The Playlist](#the-playlist).
+- **Back 10 seconds** (left of play): the voice goes back 10 seconds in the reply.
+- **Play and pause.** When everything has been heard, the player waits and plays the next reply the moment it lands. Pause stays paused: new replies wait, and the player says how many ("3 waiting", at the top of a wide window or in the NEXT line of a narrow one), until you press play. Then the paused reply goes on from its place and the waiting ones follow. A pause from AirPods, headphones or the lock screen works the same, and so does taking your headphones out. A new reply comes in smoothly: the list makes room, it fades in at the top, and it glows for a moment.
+- **Next reply** (right of play): skips to the reply that plays next.
+- **The Claude button** (Claude's spark): opens the reply's own session in the Claude app (or claude.ai), for sessions with Remote Control on. It turns orange while a reply plays, on this device or the one with the audio, and while the reply picked is on screen.
+- **The gear**: the one menu for everything else: the Playlist, muting, text size, clearing up and Settings. See [The gear menu](#the-gear-menu).
+
+When the app opens, nothing speaks by itself until you press play once, so opening it never starts a voice.
+
+## The Playlist
+
+The Playlist button at the foot (the up and down arrows) asks one question, **What plays next**, with four answers:
+
+| Answer | What it does |
 | --- | --- |
-| **The menu-bar icon** | Shows or hides the player, at the size you last used. |
-| **The X, top left** | Puts the player away until the next reply. ⌘W does the same on the full deck. |
-| **The two arrows, beside the X** | Switch size. Both players have the X and the arrows side by side at the top left. The full deck grows right and down from that corner and shrinks back into it, so the arrows stay under your pointer. |
-| **Right-click** on the player, the full deck or the icon | One short menu, the same everywhere: **Mute all sessions**, **Hide until the next reply**, **Settings…** and **Quit SpeakySpeak**. |
+| **New replies only** | Plays each new reply when it arrives. Doesn't play older replies you haven't heard; tap one to play it. A reply counts as new if it arrives while the app is open, on whichever device has the audio; ones that came while you were paused wait for play. This is the default. |
+| **Unheard, oldest first** | Plays every reply you haven't heard, oldest first, so a backlog plays in the order it happened. Then plays new replies as they arrive. |
+| **Down the list** | Plays the reply you tap, then the one below it, and so on, including ones you've heard. |
+| **One reply, then stop** | Plays one reply, then stops. Press play for the next. |
 
-Move the mini player by dragging it anywhere, and the full deck by its top row; resize the full deck from any edge. It floats on top until you put it away. A player you open yourself stays up, playing or not.
+**When your iPhone or iPad has the audio, new replies play there even when you've switched to another app**, for an hour after you leave SpeakySpeak, counted again from each reply. iOS freezes an app you've left, so SpeakySpeak plays silence to stay awake, mixed in so it never stops your music or a call; it uses a little battery. It stops waiting when you come back, when you pause, when you pick **Mute all sessions**, when the audio moves to another device, or after an hour with nothing new. A reply that starts takes the sound like any podcast, locked or not: your music pauses, and AirPods, the lock screen and Control Center pause it. The one exception is right after another app took the sound, for dictation or a call: for a minute after it gives the sound back, a reply plays over that app instead, quietly ducking its sound, so it never cuts off the dictation, and AirPods and Control Center reach it once that minute is up, you lock the phone or you open SpeakySpeak. A reply you pause with AirPods stays on the lock screen, so a squeeze plays it again.
 
-The full deck is the list of replies, and the list is the player. It is laid out like the iPhone app, top to bottom:
+How the list looks is in the gear menu: **Group by session** and **Hide heard replies**, below.
 
-- **The header**: the X and the size arrows at the left, in the middle the session of the reply playing (or the last one played) (it steps aside when the window is narrow), then where replies play (**On the iPhone** while the iPhone plays them, click to bring them back to this Mac; **On the Mac** while the iPhone app is open, click to send them there) and the **⋯** menu.
-- **The list**: one column, every reply in time order, newest on top. Nothing moves when a reply has been heard. A filled dot means not heard; a heard reply has a ✓ in its session's colour and fades well back. A thin line joins replies from the same session that sit next to each other, and each session has its own soft colour. At each row's right, in grey: when the reply was written and how long it plays ("12:05 PM · 2:31"). **NEXT** marks the reply that plays after this one. Click a row to play it now.
-- **The open row**: the reply being spoken is open right where it sits in the list, tinted, with a pulsing dot. Its text stays still and the sentence being spoken is lit, with the sentences around it dimmed. The row is as tall as the reply, up to three lines; when the voice gets past the third line, the text slides up. With nothing playing, the last reply played stays open, unlit, so you keep your place.
-- **Read along**: the open row is a card lifted off the page. Click it, or swipe from right to left with two fingers on the trackpad, and the list slides away to the left while the card slides over the window with every reply on one page, in the list's order (newest on top), laid out as Claude wrote it (lists, headings, code). The reply playing sits on a warm tint, replies still to come have a filled dot and full-strength words, and played replies have a ✓ and lighter words. The playing one has its spoken sentence lit, and the page follows the voice, on into the next reply when it starts. Scroll it yourself and it stays where you put it; **Return to spoken reply**, in the line over the player's buttons, brings it back. A thin scroll bar at the right shows where you are, with an orange mark at the reply playing; it fades two seconds after you stop scrolling. Click any passage to hear that reply from there, or a reply's name to play it from the start. The page fills the window, and the open row carries a small arrow at its right that says it opens. An arrow in the middle of the page's left margin leads back: click it, or swipe from left to right with two fingers, and it all slides back. For a session with Remote Control on, a small **Open in Claude** sits at the bottom right of its reply. While the page is out, the line over the buttons says what plays next; in the list, how many replies wait shows at the list's bottom right.
-- **Muting a session**: **⋯ ▸ Mute by session…** opens a small panel with every session in the list; tick a session to mute it, untick it to hear it again, as many as you like, and click outside to close it (on the iPhone the Mute by session menu stays open the same way). Right-click a row or a session's header for **Mute this session** too. A muted session folds to one line, for example "markemark · muted · 6 replies", with an **Unmute** button.
-- **The bar at the bottom**: "Next:" names the reply that plays after this one, and the right side counts the replies still to play ("3 waiting"). Under it are the scrubber with its times, then one row: speed, back, 10 seconds back, play or pause, 10 seconds ahead, skip, and volume.
+Without Group by session, the list is newest on top, whichever answer you pick. The NOW and NEXT line inside the Playlist shows what will play next with your choice. Your choice is the same on all your devices.
 
-Newer replies land on top, so your place moves down the window. The list scrolls gently to keep the open row in view. If you have scrolled away yourself it stays where you put it: **Return to spoken reply**, in the line over the player's buttons, brings you back, and an "n newer above" note counts replies that landed out of sight. The list has the same fading scroll bar as the read-along page; click its orange mark to go to the reply playing.
+## A reply's own menu
+
+Right-click a reply, in the list or on the page (on the iPhone and iPad, touch and hold):
+
+- **Play** and **Play again**: play it now, from the start.
+- **Play this session**: that session's replies in the order they were written, from its oldest one not heard yet, then stop. Good for catching up on one project.
+- **Mark as heard** or **Mark as not heard**: a reply marked heard won't play by itself; one marked not heard goes back in line.
+- **Mute this session** (or **Unmute this session**): a muted session's replies are kept but never play by themselves.
+- **Remove**: takes the reply out of the list, on all your devices.
+- **Open in Claude**: the session in the Claude app, when it has a link.
+
+## The gear menu
+
+- **Back to what's playing**: the list and the page go back to the reply playing.
+- **Mute all sessions** (or **Unmute all sessions**): nothing is spoken until you unmute; replies still line up.
+- **Group by session** (a tick when on): each session's replies sit together, in the order they were written, and the session with the newest reply is on top. The list holds still while you listen; a session moves up only when it says something new. Each session gets a big heading in its colour, with how many of its replies are new; the heading stays at the top while you scroll through that session, so you always know which one you're in. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way, under their own headings. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies before starting the next, and Down the list goes down the grouped list.
+- **Hide heard replies** (a tick when on): heard replies leave the list (the one playing stays), so the list is only what's still to hear. Down the list then passes them by too.
+- **Text size…**: opens a small panel above the controls, the same on every device: the small **A** for smaller, the big **A** for larger, the size between them to go back to the usual size. It stays open while you try sizes, so you watch the words change behind it; **Done**, or a tap anywhere else, closes it. On the Mac, ⌘+, ⌘− and ⌘0 do the same from the keyboard. The page changes fully, the list's headings and rows a little.
+- **Clear up** (what it removes goes from all your devices):
+  - **Mark all as heard**: everything waiting counts as heard and won't play; the reply playing finishes.
+  - **Clear played replies**: removes every reply you've already heard.
+  - **Keep only the newest**: keeps the newest 50, 30, 20, 10 or 5 replies and removes the rest.
+  - **Delete all replies**: removes everything, after asking.
+- **Settings…**: see [Settings](#settings).
+
+## The menu bar
+
+SpeakySpeak's icon is a waveform in your menu bar. Click it for a short menu: what's playing and from which device (with **Play audio here** when it's another), **Play** or **Pause**, **Next reply**, **Mute all sessions**, **Show the player**, **Open at login** (on by default, so SpeakySpeak is there after a restart), **Update to Version N…** when one is out, and **Quit SpeakySpeak**.
+
+Quit means quit: after Quit SpeakySpeak, replies stay silent and nothing reopens the app until you open it yourself (Spotlight, or your Applications folder). Closing the player's window only hides it; replies still play.
+
+## Keys
+
+With the player in front:
+
+| Key | What it does |
+| --- | --- |
+| **Space** | Play or pause. |
+| **← →** | Back or ahead 10 seconds. |
+| **⌘← ⌘→** | The previous or the next reply. |
+| **↑ ↓** | Move the ring to the reply above or below; it plays if the voice is going. |
+| **⌘Z** | Undo a jump: back to where you were before a click moved the voice. |
+| **⌘R** | Check iCloud now for replies from your other devices (it also checks by itself). On the iPhone and iPad, pull the list down. |
 
 ## When you talk
 
 Start dictating, or join a call, and SpeakySpeak gets out of the way. When another app turns the microphone on, the reply that is playing pauses and new ones wait. When the microphone goes off, it carries on from two seconds back, so you don't lose the sentence you talked over.
 
-- **The player says who it's waiting for**, for example "Waiting: MacWhisper is using the microphone". So does the menu-bar icon when you hover it. If nothing is on screen and the wait lasts more than about 10 seconds, the mini player comes up to say so (unless you chose Only when I open it).
-- **Pressing play always plays.** That reply then plays to its end, even if the microphone comes and goes. Once the microphone has gone off, the next reply pauses as usual. (Some dictation apps mute your Mac while they record, so you may hear nothing until you stop.)
-- **An app that keeps the microphone on all day** (some noise removers and recorders do) holds replies until it lets go. Press play once, or turn this off: untick **Pause while you dictate** in Settings (also in Settings ▸ Speech).
-- **Apple's own speech service doesn't count**, because it can hold the microphone with nobody talking. Dictation that goes through it won't pause a reply.
+- **The player says who it's waiting for**, for example "Waiting: MacWhisper is using the microphone", at the top of a wide window or at the foot of a narrow one.
+- **Pressing play always plays.** That reply then plays to its end, even if the microphone comes and goes.
+- **An app that keeps the microphone on all day** (some noise removers and recorders do) holds replies until it lets go. Press play once, or turn off **Pause while you dictate** in Settings.
 
 SpeakySpeak never listens. It asks macOS which apps have the microphone on, which needs no microphone permission and records nothing.
 
-## Set this up first
+## Settings
 
-Two changes, about five minutes, and they matter more than anything else in this guide.
+**The gear ▸ Settings…** is the same page on the Mac, the iPhone and the iPad, and a choice made on one is made on all of them: the voice, when replies are read, the pause while you dictate, and also the speed, the Playlist, Group by session, Hide heard replies and muting. Two things stay with each device: **Text size**, and **Open at login** in the Mac's menu bar menu. The shared choices travel through your own iCloud.
 
-1. **Pick a voice you can stand for hours.** Settings ▸ Voice, press ▶ to hear each one. The default is `bf_lily`.
-2. **Decide when it should read.** Settings ▸ Read replies. If you start long runs and walk away, choose "As it works, skipping short lines" so you hear progress instead of silence.
+| Row | What it does |
+| --- | --- |
+| **Audio plays from** | The device with the audio, with **Play audio here** when it's another one. |
+| **Version** | The version and build, for example "Version 3 (build 790)". |
+| **Replies on this Mac** (iPhone, iPad) | How many replies the app is keeping there. |
+| **Speech ▸ Voice** | The voice replies are read in. Lily, a British woman, is the default; there are 27 to pick from. Choosing one plays it saying its name, and **Hear it** plays it again. New replies use it; ones already in the list keep the voice they were read in. |
+| **Speech ▸ Read replies** | When Claude is read. **When Claude finishes** (the default): once Claude stops and waits for you. **As it works, skipping short lines**: each step of a long run as it happens, quiet for short lines like "Let me check that". **As it works, every line**: every line as it appears. |
+| **Pause while you dictate** | On by default. On a Mac with the audio, a reply pauses while another app has the microphone on and carries on when it goes off. [Details above](#when-you-talk). |
+| **Report an issue** | Opens an email to hi@speakyspeak.com with your version filled in. More in [Feedback](#feedback-how-to-reach-me-and-what-happens-next). |
+
+On each Mac, Voice and Read replies are the plain text files the hook reads (`speak-voice-kokoro` and `speak-when`, below), so a change made either way shows in both, and on your other devices. The other speech choices are only files.
+
+## Plain text knobs
+
+These files in `~/.claude/` change what is read and how it sounds. Create one with `touch ~/.claude/speak-name-first`, set one with `echo af_heart > ~/.claude/speak-voice-kokoro`, and remove one with `rm` to go back to the default. Or ask your Claude to do it. The next reply uses the new setting.
+
+| File | What it does |
+| --- | --- |
+| `speak-when` | When Claude is read. `end` (the default): once Claude finishes and waits for you. `substantial`: each step of a long run as it works, skipping short lines like "Let me check that". `all`: every line as it works. |
+| `speak-min-words` | The word count a line needs to be read in `substantial` mode. Default 15. |
+| `speak-skip-peers` | If this file exists, a turn another Claude session started (a cross-session message or idle notice, with nothing you typed) is not read aloud; a line in the hook log says so. Off when absent. |
+| `speak-voice-kokoro` | The neural voice. Default `bf_lily`. The voices are listed in Kokoro's VOICES.md on Hugging Face (`af_heart`, `am_michael`, `bm_george` and the rest). |
+| `speak-engine` | `kokoro` or `say`. Absent picks Kokoro when it's installed. |
+| `speak-voice` | The macOS voice, when Kokoro isn't used. Absent picks the best one installed. |
+| `speak-rate` | Words per minute for the macOS voice. |
+| `speak-name-first` | Exists = every reply opens with its session name (the `/rename` name, or the folder), so several sessions speaking in a row are easy to tell apart. |
+| `speak-prompt-chime` | Path to a sound file played when Claude is waiting on you. Absent means the macOS Hero sound. |
+| `speak-off` | Exists = nothing is rendered at all. A hard off switch. |
+| `speak-quit` | Exists = the app was quit with Quit SpeakySpeak, so replies stay silent and nothing reopens it. Opening SpeakySpeak yourself deletes it. |
+| `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). |
+| `SPEAKYSPEAK_QUIET=1` (an environment variable, not a file) | Set in a process, the hook stays quiet for that Claude Code run only. |
 
 ## Timestamps in your replies
 
 If you run more than one Claude Code session, replies pile up while you're away. Ten minutes later you're listening to a queue and every reply sounds equally current, when some of them are half an hour old.
 
-SpeakySpeak does this for you: every spoken reply opens with the time it finished, "three forty-two p m", so a backlog is legible by ear. The same time shows, once, at the right of each row of the queue (with how long the reply plays) and in the mini player; it is not printed again in the reply's text. Nothing to set up.
+SpeakySpeak does this for you: every spoken reply opens with the time it finished, "three forty-two p m", so a backlog is legible by ear. The same time shows in the list, with how long the reply plays; it is not printed again in the reply's text. Nothing to set up.
 
 If you added the old `CLAUDE.md` rule that had Claude open each reply with `[H:MM am/pm]`, you can take it out. It still works (a reply that already opens with a time is not stamped twice), it just costs Claude a `date` call every reply.
 
@@ -94,7 +187,7 @@ Claude Code's own `showMessageTimestamps` setting puts times in the terminal too
 
 None of this is required. One session works fine on its own. This is the setup that made SpeakySpeak worth building.
 
-**A window per project, each its own colour.** When you hear a reply, you already know which window to look at. This is how Adam runs it in iTerm2, and your Claude can set it up for you (INSTALL.md offers it once at the end of the install). Four settings make the whole title bar take the colour, with nothing grey left over; set them once, then right-click any window's title bar and pick a colour dot. New windows open uncoloured.
+**A window per project, each its own colour.** When you hear a reply, you already know which window to look at. This is how I run it in iTerm2, and your Claude can set it up for you (INSTALL.md offers it once at the end of the install). Four settings make the whole title bar take the colour, with nothing grey left over; set them once, then right-click any window's title bar and pick a colour dot. New windows open uncoloured.
 
 1. Settings ▸ Appearance ▸ General ▸ Theme: **Minimal**.
 2. Settings ▸ Appearance ▸ Tabs ▸ check **Show tab bar even when there is only one tab**.
@@ -110,140 +203,42 @@ defaults write com.googlecode.iterm2 MinimalTabStyleTreatLeftInsetAsPartOfFirstT
 defaults write com.googlecode.iterm2 RemoveAddTabButton -bool true   # the optional step 4
 ```
 
-**Name your sessions.** `/rename newsletter` gives that session a name, and the full deck and the mini player use it instead of the folder name. Worth doing when two sessions live in the same repo.
+**Name your sessions.** `/rename newsletter` gives that session a name, and the player uses it instead of the folder name. Worth doing when two sessions live in the same repo.
 
-**Hear which session is talking.** Settings ▸ Speech ▸ **Say the session name first**. Every reply then opens with its session name (the `/rename` name, or the folder), so when several sessions speak in a row you know which project each one is about without looking.
+**Hear which session is talking.** `touch ~/.claude/speak-name-first` and every reply opens with its session name, so when several sessions speak in a row you know which project each one is about without looking.
 
-**Start long runs, then walk away.** Set Read replies to "As it works, skipping short lines" and you'll hear the steps that matter without hearing "Let me check that."
+**Start long runs, then walk away.** `echo substantial > ~/.claude/speak-when` and you'll hear the steps that matter without hearing "Let me check that."
 
-**Clear the list before you walk away.** While you're at the computer reading everything as it lands, pause playback. When you kick off runs and leave, clear the list first (**⋯ ▸ Delete all**, or **Clear played** for just the played ones): once you've read everything there's no harm in it, and every reply you hear after that is news, not backlog.
+**Coming back to a pile of replies?** Pick **Unheard, oldest first** in the Playlist and they play oldest first, in the order they happened. Or right-click a reply and choose **Play this session** to hear one project's story from where you left it.
 
-**Group by session when several are running.** **⋯ ▸ Group by session ▸ By session**, and **Play next ▸ Oldest reply**. Each session's replies then play as one run, in the order they happened, instead of all the sessions interleaved newest first. See [the ⋯ menu](#the--menu).
-
-**Two Macs? Give each one a different voice.** Settings ▸ Voice on each machine. You'll know which Mac is talking without looking. If both drive the same AirPods, put the other Mac's Tailscale IP in `~/.claude/speak-peer` on each and they'll take turns instead of cutting each other off.
-
-## Every setting, explained
-
-Open Settings from **⋯ ▸ Settings…** on the full deck, or right-click the menu-bar icon.
-
-### Speech
-
-| Setting | What it does |
-| --- | --- |
-| **Speak Claude's replies** | The master switch. Off means replies aren't turned into audio at all. Different from Mute, which keeps building the queue silently. |
-| **Read replies** | *When* it speaks. **When Claude finishes** reads a reply once Claude stops and waits for you. **As it works, skipping short lines** reads each step of a long run but stays quiet for short connective lines, which matters when Claude asks you to do something twenty minutes into a run that hasn't ended. **As it works, every line** reads all of them. install.sh registers the PostToolUse hook these need (INSTALL.md step 5 checks it). |
-| **Voice** | Which voice speaks. Kokoro voices when the neural engine is installed, otherwise your macOS voices. ▶ previews the selected one. Changing it re-renders whatever is still queued, so you don't get a mix. |
-| **Rate** | Words per minute, for macOS voices only. Kokoro speed is the playback speed selector instead. |
-| **Say the session name first** | Every reply opens with its session name, so several sessions speaking in a row are easy to tell apart. |
-| **Pause while you dictate** | On by default. A reply pauses while another app has the microphone on and carries on when it goes off; a reply you paused yourself stays paused. [Details above](#when-you-talk). |
-
-### Playback
-
-Speed, volume and mute live on the full deck's bottom bar, not in Settings: the pill at the left end opens a menu of speeds from 0.8× to 2×, and the speaker at the right end opens **Mute** and the volume slider. Every reply is loudness-normalized before it plays, so 100% is normal speech level and replies match each other. All three persist across restarts.
-
-### Player
-
-| Setting | What it does |
-| --- | --- |
-| **Mini player comes up** | When the mini player appears on its own. **With each reply** appears with a reply and fades after. **Always** keeps it on screen. **Only when I open it** never pops it up: open it from the menu-bar icon. A mini player you open yourself stays until you put it away, in every mode. Drag it anywhere and it stays there. The same choice is in the right-click menu of the mini player, the full deck and the menu-bar icon. |
-| **Keep the full deck on top** | On by default: the full deck stays above your other windows. Turn it off and it goes behind the app you click, like any other window. The mini player always stays on top. |
-| **Show Claude usage and status** | Off by default. Turns on the Claude strip: usage dials, status dots and your Claude Code version along the bottom of the deck and the mini player. It uses your Claude Code sign-in to ask Anthropic for your usage. See [How SpeakySpeak works](#how-speakyspeak-works). |
-
-The players have one look, matched to the Claude app: white or near black with your Mac, plain type, the orange of the play button.
-
-### About
-
-| Row | What it does |
-| --- | --- |
-| **Check for updates** | Checks for a new version now (it also checks by itself once a day). When one is out, the row becomes an Update button. |
-| **Help** | **Guide** opens this guide inside the app; **What's new** opens the release notes. The five-minute visual tour is at [speakyspeak.com/howto](https://speakyspeak.com/howto). |
-| **Report an issue** | **Email** opens an email to hi@speakyspeak.com with your version, engine and recent log lines filled in; **Ask Claude** copies a prompt that has your own Claude Code gather the logs and write the report. More in [Feedback](#feedback-how-to-reach-me-and-what-happens-next). |
-
-### Controls on the full deck
-
-Everything that isn't a play button is in the **⋯** menu at the top: play order, where played replies go, grouping, Mute by session, Mute all sessions, Mark all as heard, Clear played, Delete all and Settings. The list and the read-along page show a reply the same way: not heard is a filled dot and full-strength words, the one being spoken sits on a warm tint, heard is a ✓ with faded words. [Details below](#the--menu). Hovering a control puts what it does on the "Next:" line above the scrubber.
-
-Click a row to play that reply now, and click the open row to read along. Hovering a row adds **Remove** for that one reply. Right-click a row for **Play now**, **Open in Claude**, **Play this session next**, **Mute this session**, **Remove**, and **Mark as heard** (it will not play) or **Mark as not heard** (it goes back in the queue and plays in its turn).
-
-Grouped by session, each session has a header that stays at the top while you scroll its replies: a fold arrow, the name, how many you haven't heard and how many replies. One session is open at a time: click a folded header to open that session, and the others fold; click an open header to fold it. A folded session still shows the reply playing, and its newest line. Option-click a header to open or fold that one alone and leave the others as they are; **⋯ ▸ Open every session** opens them all. Right-click a header for **Fold** or **Open**, **Play this session next**, **Mute this session** and **Remove its queued replies**. A muted session shows only its header, with **Muted** and an **Unmute** button.
-
-Removed the wrong one? Press **⌘Z** with the deck in front: it brings back what the last X, **Clear played** or **Delete all** took away, played replies still marked played. Press it again to go further back; **⇧⌘Z** removes them again. Undo lasts until SpeakySpeak quits, and it never starts a reply playing.
-
-### Elsewhere
-
-| Control | What it does |
-| --- | --- |
-| **Skip** (⏭) | Stops the current reply and moves to the next one. Unlike Mute, it doesn't stop the pipeline, it just drops the one you don't want. |
-| **⌃⌥⌘Space** | Quiet now, from any app. Silences the current reply and moves on. Does nothing when nothing is playing. |
-| **Space, ← →, ↑ ↓** | With a player in front: Space plays and pauses, → goes on a sentence (past the last one, to the next reply), ← goes back a sentence, ↑ plays the reply in the row above, ↓ the row below, as the list (or the read-along page) shows them. |
-| **AirPods stem** | One click pauses, two skips ahead, three restarts or steps back. |
-
-## The ⋯ menu
-
-The ⋯ button at the top of the full deck, the one place for options; the iPhone's ⋯ is the same menu with the same words. The four options open to their choices; your Mac and your iPhone share them, so a change on one shows on the other. Its choices are remembered. **Mute all sessions** sits right under **Mute by session…**; **Settings…** is at its foot.
-
-**Play next**: **Newest reply** or **Oldest reply**. This is the play order: with Newest reply, a reply that arrives while another plays is the next one you hear.
-**Played replies**: **Stay in place** (every reply in time order, newest on top) or **Move to the bottom** (Up next in play order, then Played). This changes only how the list looks, never what plays next.
-**Group by session**: **One list** or **By session**. With By session, **Fold every session** and **Open every session** appear here too.
-**Mute by session…**: a small panel with every session in the list; it stays open while you tick. Tick a session to mute it (its replies fold to one line and are not spoken); untick it to hear it again.
-**Mark all as heard**: everything waiting counts as heard and won't play; the reply playing finishes.
-**Clear played**: clears every reply you've already heard. The same button waits at the very bottom of the list whenever there are played replies ("Clear 12 played replies"), on the Mac and the iPhone.
-**Delete all**: deletes everything, played and waiting.
-**Settings…**: the Settings window.
-
-The default is One list and Newest reply, a flat list with the newest reply next. That's the right setting when one session is talking to you.
-
-**When several sessions run at once, switch to By session and Oldest reply.** Each session's replies are a sequence: one agent lands, then another, and reply eight only makes sense if you heard reply one. Flat and newest first plays that story backwards with another project's replies dropped into the middle. Grouped by session, each session plays as one run in the order it happened, one session at a time, and a new reply extends its own session's run instead of jumping the queue.
-
-Session headers show the session name, how many replies you haven't heard and how many there are, so you know how much of a session's story is left.
-
-## Plain text knobs
-
-The Settings window writes plain files in `~/.claude/`, so shell edits and the GUI stay in sync. You never have to touch these, but they're there.
-
-| File | What it does |
-| --- | --- |
-| `speak-off` | Exists = nothing is rendered at all. A hard kill from the shell. |
-| `speak-quit` | Exists = the app was quit with its Quit command, so replies stay silent and nothing reopens it. Opening SpeakySpeak yourself deletes it. |
-| `speak-name-first` | Exists = every reply opens with its session name. Settings ▸ Speech ▸ Say the session name first. |
-| `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). No Settings switch: `touch` it if an app you chat in runs Claude that way. |
-| `SPEAKYSPEAK_QUIET=1` (an environment variable, not a file) | Set in a process, the hook exits at once for that Claude Code run only, whatever kind of run it is. Scripted `claude -p` runs are already quiet, so this is for the rare job that starts an ordinary interactive session. |
-| `speak-when` | `end`, `substantial`, or `all`. Absent means `end`. |
-| `speak-min-words` | Word threshold for `substantial` mode. Default 15. |
-| `speak-engine` | `kokoro` or `say`. Absent picks Kokoro when it's installed. |
-| `speak-voice-kokoro` | Kokoro voice name. Default `bf_lily`. |
-| `speak-voice` | macOS voice name. Absent probes for the best installed one. |
-| `speak-rate` | Words per minute for macOS voices. |
-| `speak-peer` | The other Mac's Tailscale IP, so the two Macs take turns on one pair of AirPods. |
-| `speak-phone` | Your iPhone's Tailscale IP, for the iPhone app (in testing). Absent means the app never listens for a phone. |
-| `speak-prompt-chime` | Path to a sound file played when Claude is waiting on you. Absent means the macOS Hero sound. |
-| `speak-lead-in` | Seconds of silence before speech when the app has been quiet a while, so shared AirPods finish switching to this Mac before the first word. Default 1.2. Set `0` to turn it off. |
+**Clear the list before you walk away.** Once you've read everything, **the gear ▸ Clear up ▸ Clear played replies** (or **Mark all as heard**), and every reply you hear after that is news, not backlog.
 
 ## Changing it yourself
 
-The whole thing is a few shell scripts and one Swift file, and asking your Claude to change it (what gets read, how it sounds, when it speaks) is the intended way to customize it. Two rules keep your changes through updates:
+The hooks are a few shell scripts and a small Python helper, and asking your Claude to change them (what gets read, how it sounds, when it speaks) is the intended way to customize it. The app itself comes signed by me, so that iCloud works. Two rules keep your changes through updates:
 
-- **Try a knob first.** Most wishes are a file above or a Settings row, and those survive everything.
+- **Try a knob first.** Most wishes are a file above, and those survive everything.
 - **Change the clone, not the installed copy, and commit.** Edit the files in the folder you installed from, commit there, and run `./install.sh`. The files in `~/.claude/hooks/` are overwritten on every update (an edited one is kept aside as `.mine-<date>`, but it stops running).
 
-When an update arrives, your commits and uncommitted edits are carried over on top of it. If a change of yours and the update touch the same lines, the update stops, leaves your copy exactly as it was, and Settings ▸ About gives you a prompt that has your Claude merge the two.
+When an update arrives, your commits and uncommitted edits are carried over on top of it. If a change of yours and the update touch the same lines, the update stops and leaves your copy exactly as it was; ask your Claude to merge the two, then update again.
 
 ## When something seems wrong
 
-Run `scripts/doctor.sh` in the folder you installed from: it checks everything a machine can check and prints the fix for each problem. Logs live in `/tmp/claude-speech/`: `hook.log` for rendering, `deck.log` for the app.
+Run `scripts/doctor.sh` in the folder you installed from: it checks everything a machine can check and prints the fix for each problem. Logs: `/tmp/claude-speech/hook.log` for rendering, `~/Library/Logs/SpeakySpeak/new.log` for the app.
 
-- **Nothing is spoken.** If SpeakySpeak isn't in the menu bar, it was quit: open it again (Spotlight, or Finder ▸ your Applications folder). Check `~/.claude/speak-off` doesn't exist, then check the full deck isn't muted, then look at `hook.log`.
-- **The player is gone.** Click the Sy in the menu bar. If it should come back by itself with each reply, open Settings (right-click the Sy ▸ Settings…) and set **Mini player comes up** to With each reply.
-- **A reply paused by itself, or replies wait and nothing plays.** Another app has the microphone on. Hover the Sy to see which one, press play to hear replies anyway, or turn off Settings ▸ Speech ▸ Pause while you dictate. `deck.log` says "microphone on" with the app's name. See [When you talk](#when-you-talk).
-- **You removed the wrong reply.** Press ⌘Z with the full deck in front.
+- **Nothing is spoken.** If the waveform isn't in the menu bar, the app was quit: open it again (Spotlight, or your Applications folder). Check `~/.claude/speak-off` doesn't exist, that the menu bar menu doesn't say Unmute all sessions, and that the player isn't paused. Then look at `hook.log`.
+- **Replies wait and nothing plays.** Press play once: after the app opens, nothing speaks until you do. If the foot says "Waiting: … is using the microphone", another app has the microphone on; press play to hear replies anyway, or turn off **Pause while you dictate** in Settings. See [When you talk](#when-you-talk).
+- **The player is gone.** Click the waveform in the menu bar, then **Show the player**.
+- **You clicked the wrong reply.** Press ⌘Z to go back to where you were.
 - **A reply was skipped.** Look for it in `hook.log`. Every spoken reply logs a line.
 - **An app you chat in is never read aloud.** If `hook.log` says "scripted run ... not read aloud", the app runs Claude with `claude -p`. Run `touch ~/.claude/speak-headless` to have those runs read too.
-- **It reads things you don't want.** Set Read replies back to "When Claude finishes."
-- **The voice sounds wrong or slow.** The neural voice may have fallen back to macOS voices. `hook.log` records which engine each reply used. Running `./setup.sh` again in the folder you installed from gets the neural voice back.
+- **It reads things you don't want.** `rm ~/.claude/speak-when` goes back to reading only when Claude finishes.
+- **The voice sounds wrong or slow.** The neural voice may have fallen back to the macOS voice. `hook.log` records which engine each reply used. Running `./setup.sh` again in the folder you installed from gets the neural voice back.
+- **Replies don't reach your iPhone or iPad.** Both need to be signed in to the same Apple ID as the Mac, with iCloud on. Press ⌘R on the Mac, or pull the list down on the iPhone or iPad, to check now.
+- **AirPods clicks stop pausing or skipping, and you hear a short reject chime.** Another app (a dictation app, for example) is using the AirPods microphone. While it is, macOS turns a stem click into a mic mute, so the click never reaches SpeakySpeak. Fix: System Settings ▸ Sound, and under Input pick the Mac's own microphone instead of the AirPods.
 - **You want it gone.** `./uninstall.sh` in that folder shows what it would remove; `./uninstall.sh --yes` removes it and leaves your other hooks alone.
-- **AirPods clicks stop pausing or skipping, and you hear a short reject chime.** Another app (a dictation app, for example) is using the AirPods microphone. While it is, macOS turns a stem click into a mic mute and may show "Cannot Control Mic with AirPods Pro", so the click never reaches SpeakySpeak. Fix: System Settings ▸ Sound, and under Input pick the Mac's own microphone (for example "MacBook Pro Microphone") instead of the AirPods.
 
-Still stuck, or something's just annoying? Email [hi@speakyspeak.com](mailto:hi@speakyspeak.com). Settings ▸ About ▸ Report an issue has two buttons ("Email" and "Ask Claude") that write the report for you, including one that hands your own Claude Code the job of gathering the logs.
+Still stuck, or something's just annoying? Email [hi@speakyspeak.com](mailto:hi@speakyspeak.com), or use Settings ▸ Report an issue, which fills in your version for you.
 
 ## Feedback: how to reach me and what happens next
 
@@ -252,7 +247,7 @@ I'm Adam, and I made SpeakySpeak. Bugs, ideas, questions, things that just bug y
 **Three ways to reach me:**
 
 - **Email** [hi@speakyspeak.com](mailto:hi@speakyspeak.com). Any address at speakyspeak.com reaches me too.
-- **From the app:** Settings ▸ About ▸ Report an issue. **Email** fills in your version, engine and recent log lines for you; **Ask Claude** has your own Claude Code gather the logs and write it.
+- **From the app:** Settings ▸ Report an issue. It opens an email with your version and recent log lines filled in.
 - **On GitHub:** open an issue at [github.com/radam5000/speakyspeak](https://github.com/radam5000/speakyspeak/issues) if you'd rather it be public.
 
 **What happens next:**

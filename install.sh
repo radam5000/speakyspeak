@@ -1,25 +1,20 @@
 #!/bin/bash
-# Build SpeakySpeak and install the whole pipeline: app + Claude Code hooks.
+# Install the whole pipeline: the app + Claude Code hooks + the voice.
 # Idempotent — run it again after pulling changes.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Every build installed for testing gets the next build number (Adam, 12/5:
-# "every single public release gets a whole version increment ... if i make a
-# change of any kind and test it, even for a moment, it gets a full build
-# increment"). Only in the working repo: a user's clone, updated by the app,
-# keeps the build it was released with.
-if git remote get-url origin 2>/dev/null | grep -q -- "-private" && [ -f BUILD ]; then
-  echo $(( $(cat BUILD) + 1 )) > BUILD
-  echo "build $(cat BUILD)"
-fi
-
-./build.sh
+# The app: since Version 3 (12/12) a notarized download for this clone's VERSION; the
+# working repo builds it from source (scripts/get-app.sh, which raises the build number
+# there). The frozen app's build.sh is no longer run: it would put the old app back.
+source scripts/get-app.sh
+get_app
 
 # Remember where this clone lives so the app's Updater can `git pull` +
 # re-run this script from the menu ("Update to X…"). Deleting the clone
 # doesn't break the app — the updater falls back to opening the repo page.
 defaults write com.adamraabe.SpeakySpeak srcPath -string "$PWD"
+defaults write com.adamraabe.SpeakySpeak.next.mac srcPath -string "$PWD"
 
 mkdir -p "$HOME/.claude/hooks"
 # a hook someone edited in place is kept aside, not silently overwritten
@@ -122,3 +117,5 @@ EOF
 # here so this update actually runs (F-0008).
 source scripts/rescue-old-updater.sh
 rescue_old_updater
+# a fresh install: open the app in the menu bar (an update is relaunched by the app itself)
+open_app_if_idle

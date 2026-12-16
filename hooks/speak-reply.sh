@@ -30,6 +30,12 @@ QUEUE=$SPEECH_ROOT/queue
 RENDER=$SPEECH_ROOT/render           # warm TTS daemon's request queue
 ALIVE="$RENDER/daemon.alive"         # daemon heartbeat; hook only uses it when fresh
 APP="$HOME/Applications/SpeakySpeak.app"
+# Since 12/11 on Adam's Mac this path is the rebuilt app (bundle id
+# com.adamraabe.SpeakySpeak.next.mac), which takes the replies and sends each to
+# iCloud for the phone (Adam: "make the new Mac app send replies to iCloud itself,
+# so I can remove the old app", then "name the old version 'old' and the new one
+# simply speakyspeak"); the frozen app is "SpeakySpeak Old.app" and is never woken.
+NEWID=com.adamraabe.SpeakySpeak.next.mac
 [ -f "$HOME/.claude/speak-off" ] && exit 0
 # Quit means quit (Adam, 2026-11-10). The app's Quit command leaves this file
 # and the app deletes it when it is opened again. Without this check the
@@ -171,6 +177,58 @@ t=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
 [ "$kind" = notify ] || [ -f "$t" ] || exit 0
 full_sid=$(printf '%s' "$input" | jq -r '.session_id // "session"')
 sid=$(printf '%s' "$full_sid" | cut -c1-8)
+
+# Opt-in: turns another Claude session started are not read aloud (Adam, 2026-12-13:
+# "Every time you send something to another session, it winds up playing on
+# Speaky Speak ... too many replies coming at me"). The turn is everything
+# after the last turn-end marker (Claude Code's turn_duration and
+# stop_hook_summary entries; trailing ones are dropped, since this hook runs
+# async and the current turn's own marker may already be written). Quiet only
+# when that turn holds a cross-session message (origin.kind "peer") or a
+# cross-session idle notice AND no message Adam typed: a typed message, even
+# one queued mid-turn, means the turn is spoken as before. No marker found, or
+# anything unclear, means speak. Checked 2026-12-13 against every turn end in
+# 60 transcripts: 403 typed turns all spoken, 138 peer and idle turns quiet.
+# Notification prompts (a permission question) still speak: they wait on Adam.
+peer_turn() {
+  jq -rs '
+    def mark: .type == "system" and (.subtype == "turn_duration" or .subtype == "stop_hook_summary");
+    def queued: .type == "attachment" and .attachment.type == "queued_command";
+    def human: (queued and (.attachment.origin.kind // "") == "human") or .type == "user"
+      and ((.isCompactSummary // false) | not)
+      and (((.origin.kind // "") == "human")
+           or (((.isMeta // false) | not)
+               and ((.origin.kind // "human") == "human")
+               and ((.message.content | type) == "string"
+                    or ([.message.content[]? | select(.type == "tool_result")] | length) == 0)));
+    def peer: (queued and (.attachment.origin.kind // "") == "peer") or .type == "user" and (.isMeta // false)
+      and (((.origin.kind // "") == "peer")
+           or ((.message.content | type) == "string"
+               and (.message.content | startswith("[Cross-session idle notice]"))));
+    [.[] | select(((.isSidechain // false) | not)
+                  and (.type == "user" or .type == "assistant" or queued or mark))]
+    | until(length == 0 or (last | mark | not); .[0:-1])
+    | ((map(mark) | rindex(true)) // -1) as $m
+    | (if $m < 0 then null else .[$m+1:] end) as $w
+    | if $w == null then ""
+      elif ($w | any(human)) then ""
+      elif ($w | any((.origin.kind // .attachment.origin.kind // "") == "peer")) then "a message from another session"
+      elif ($w | any(peer)) then "another session going idle"
+      else "" end
+  ' "$t" 2>/dev/null
+}
+# Off unless ~/.claude/speak-skip-peers exists (an opt-in for now: Adam, 12/13,
+# unsure it is right for every user).
+if [ "$kind" = reply ] && [ -f "$HOME/.claude/speak-skip-peers" ]; then
+  why_quiet=$(peer_turn)
+  if [ -n "$why_quiet" ]; then
+    if [ "$event" = Stop ]; then
+      mkdir -p "$SPEECH_ROOT"
+      echo "$(date) $sid turn started by $why_quiet, not read aloud" >> "$LOG"
+    fi
+    exit 0
+  fi
+fi
 # perl, not tr: GNU tr (gnubin) is byte-based even in a UTF-8 locale and cut
 # "café" to "caf" plus half a character
 proj=$(basename "$(printf '%s' "$input" | jq -r '.cwd // "project"')" | perl -CSD -pe 's/[^\p{L}\p{N} ._-]//g')
@@ -494,8 +552,28 @@ fi
 # \p{Extended_Pictographic} covers every pictographic emoji (incl. future ones)
 # without touching digits/#/*; the second pass mops up flags, modifiers,
 # variation selectors, keycap joiners, and bullet/geometric-shape glyphs.
+#
+# One kind of fenced block IS spoken: the text Claude hands over to paste
+# (Adam's rule: "===== PASTE THIS =====" on the line above the fence, "=====
+# END PASTE =====" below). Prose in it is spoken after "Paste this:"; a
+# command (no line ends in . ! ? or :) is dropped like any other code (Adam,
+# 12/6: "fix ... such that paste responses like this are spoken aloud").
 clean=$(printf '%s' "$text" \
-  | sed -E '/^[[:space:]]*```/,/^[[:space:]]*```/d' \
+  | awk '
+      /^[[:space:]]*=+[[:space:]]*PASTE THIS[[:space:]]*=+[[:space:]]*$/ && !infence { keep = 1; next }
+      /^[[:space:]]*=+[[:space:]]*END PASTE[[:space:]]*=+[[:space:]]*$/ && !infence { keep = 0; next }
+      /^[[:space:]]*```/ {
+        if (infence) {
+          infence = 0
+          if (speak && prose) { print "Paste this:"; printf "%s", buf }
+          buf = ""; next
+        }
+        infence = 1; speak = keep; keep = 0; prose = 0; buf = ""; next
+      }
+      infence { if (speak) { buf = buf $0 "\n"; if ($0 ~ /[.!?:][)"\047]?[[:space:]]*$/) prose = 1 }; next }
+      NF { keep = 0 }
+      { print }
+    ' \
   | perl -CSD -pe '
       s/\[([^\]]+)\]\([^)]*\)/$1/g;
       s{https?://\S+}{link}g;
@@ -584,7 +662,12 @@ app_ok=1
 # The bundle id catches an app the user moved (to /Applications, say); without
 # it the afplay fallback below played the reply while the moved deck played it
 # too, two voices at once (2026-09-25).
-open -g -a "$APP" 2>/dev/null || open -g -b com.adamraabe.SpeakySpeak 2>>"$LOG" || app_ok=0
+# The app at the path first; else the rebuilt one wherever it was moved; the
+# old bundle id last (a user's own moved copy of the classic app).
+# Already running: leave it alone. `open` tells a running app to show its window
+# again, so a closed player came back with every reply (F-0012).
+lsappinfo find "bundleID=$NEWID" 2>/dev/null | grep -q ASN ||
+open -g -a "$APP" 2>/dev/null || open -g -b "$NEWID" 2>/dev/null || open -g -b com.adamraabe.SpeakySpeak 2>>"$LOG" || app_ok=0
 
 # audio first, manifest second, both via atomic rename — the deck only acts
 # on .json files whose .m4a already exists
