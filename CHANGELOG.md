@@ -2,6 +2,16 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 5 (build 858, 2026-12-16)
+
+**The page holds still.** What you're reading stays where it is when new replies come in, on every device. It moves only to follow the words being read aloud, and if you scroll away from them it stays where you put it until you tap the orange arrow.
+
+**Group by session puts the newest on top.** Each session's replies now go newest first, the same as the plain list.
+
+**A calmer top on the Mac.** Replies fade away softly as they scroll up, instead of running through the window's own buttons, and a thin gray line shows where the window ends on a dark desktop.
+
+**The iPad's foot stays put while you type in the app beside it.** It used to jump halfway up the window when the keyboard opened.
+
 ## 4 (build 854, 2026-12-16)
 
 **Just reading.** SpeakySpeak is also one place to read every reply from every session. Turn **Sound** off, in the gear menu, in Settings or in the menu bar, and nothing is read aloud or chimes by itself. New replies still land in the list, and play on a reply reads that one only.

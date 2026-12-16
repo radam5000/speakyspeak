@@ -80,7 +80,9 @@ The Playlist button at the foot (the up and down arrows) asks one question, **Wh
 
 How the list looks is in the gear menu: **Group by session** and **Hide heard replies**, below.
 
-Without Group by session, the list is newest on top, whichever answer you pick. The NOW and NEXT line inside the Playlist shows what will play next with your choice. Your choice is the same on all your devices.
+The list is newest on top, whichever answer you pick.
+
+What you're looking at stays where it is. New replies come in above or below it, and nothing on screen moves. The page moves by itself only to keep the words being read aloud in sight. Scroll away from them and it stays where you put it; the orange arrow, a tap on a reply or the play button takes you back. The NOW and NEXT line inside the Playlist shows what will play next with your choice. Your choice is the same on all your devices.
 
 ## Just reading
 
@@ -103,7 +105,7 @@ Right-click a reply, in the list or on the page (on the iPhone and iPad, touch a
 
 - **Back to what's playing**: the list and the page go back to the reply playing.
 - **Sound** (a tick when on): turn it off to use SpeakySpeak just for reading. See [Just reading](#just-reading).
-- **Group by session** (a tick when on): each session's replies sit together, in the order they were written, and the session with the newest reply is on top. The list holds still while you listen; a session moves up only when it says something new. Each session gets a big heading in its colour, with how many of its replies are new; the heading stays at the top while you scroll through that session, so you always know which one you're in. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way, under their own headings. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies before starting the next, and Down the list goes down the grouped list.
+- **Group by session** (a tick when on): each session's replies sit together, newest on top as in the plain list, and the session with the newest reply comes first. A session moves up only when it says something new. Each session gets a big heading in its colour, with how many of its replies are new; the heading stays at the top while you scroll through that session, so you always know which one you're in. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way, under their own headings. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies, in the order they were written, before starting the next, and Down the list goes down the grouped list.
 - **Hide heard replies** (a tick when on): heard replies leave the list (the one playing stays), so the list is only what's still to hear. Down the list then passes them by too.
 - **Text size…**: opens a small panel above the controls, the same on every device: the small **A** for smaller, the big **A** for larger, the size between them to go back to the usual size. It stays open while you try sizes, so you watch the words change behind it; **Done**, or a tap anywhere else, closes it. On the Mac, ⌘+, ⌘− and ⌘0 do the same from the keyboard. The page changes fully, the list's headings and rows a little.
 - **Clear up** (what it removes goes from all your devices):
