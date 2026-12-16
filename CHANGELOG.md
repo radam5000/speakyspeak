@@ -2,6 +2,12 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 4 (build 854, 2026-12-16)
+
+**Just reading.** SpeakySpeak is also one place to read every reply from every session. Turn **Sound** off, in the gear menu, in Settings or in the menu bar, and nothing is read aloud or chimes by itself. New replies still land in the list, and play on a reply reads that one only.
+
+**Sound off means off.** It replaces Mute all sessions, which could still let the next reply start if you muted in the moment between two replies, or during a call or dictation, and which any press of play turned off for every reply.
+
 ## 3 (build 849, 2026-12-16)
 
 A new app, rebuilt from the ground up. The hooks and the voice are the same; everything you see and click is new.

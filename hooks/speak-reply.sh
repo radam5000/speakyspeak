@@ -163,7 +163,8 @@ if [ "$event" = "Notification" ]; then
   kind=notify
   CHIME=$(cat "$HOME/.claude/speak-prompt-chime" 2>/dev/null || echo "")
   [ -n "$CHIME" ] || CHIME=/System/Library/Sounds/Hero.aiff
-  [ -f "$CHIME" ] && { afplay "$CHIME" >/dev/null 2>&1 & }
+  # sound off in the app (it keeps this file): no chime either
+  [ -f "$CHIME" ] && [ ! -f "$HOME/.claude/speak-sound-off" ] && { afplay "$CHIME" >/dev/null 2>&1 & }
 fi
 WHEN=$(cat "$HOME/.claude/speak-when" 2>/dev/null | tr -d '[:space:]')
 [ -n "$WHEN" ] || WHEN=end
@@ -809,7 +810,7 @@ fi
 # verification read that as "hook never fired" (Sasha's install report, 3b).
 echo "$(date) $sid spoke $id engine=$engine_used chars=${#clean} secs=$(( $(date +%s) - t0 ))" >> "$LOG"
 
-if [ "$app_ok" != 1 ]; then
+if [ "$app_ok" != 1 ] && [ ! -f "$HOME/.claude/speak-sound-off" ]; then
   # fallback if the app is missing: serialized afplay (lock dir = the queue's mutex)
   echo "--- $(date) $sid SpeakySpeak missing, afplay fallback" >> "$LOG"
   # same staleness breaker as MIDLOCK: a hook killed while holding the lock

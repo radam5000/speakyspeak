@@ -462,6 +462,23 @@ printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s"}' "$T2" "$SID_FULL"
 grep -q 'open -g -b com.adamraabe.SpeakySpeak' "$TDIR/calls20" 2>/dev/null && ok "fell back to the bundle id" || bad "no bundle-id open: $(cat "$TDIR/calls20" 2>/dev/null)"
 grep -q '^afplay .*\.m4a' "$TDIR/calls20" 2>/dev/null && bad "afplay played it too (two voices)" || ok "no afplay double play"
 
+# --- test 20a: sound off in the app: no chime, no afplay fallback -------------
+echo "test 20a: speak-sound-off silences the chime and the fallback"
+SO="$TDIR/sobin"; mkdir -p "$SO"
+printf '#!/bin/bash\nexit 1\n' > "$SO/open"
+printf '#!/bin/bash\necho "afplay $*" >> "%s/calls20a"\n' "$TDIR" > "$SO/afplay"; chmod +x "$SO/open" "$SO/afplay"
+for off in no yes; do
+  rm -f "$TDIR/calls20a"; [ $off = yes ] && touch "$THOME/.claude/speak-sound-off"
+  R20A="$TDIR/root20a-$off"; fresh_t2
+  printf '{"hook_event_name":"Notification","notification_type":"permission_prompt","message":"May I?","transcript_path":"%s","session_id":"%s","cwd":"%s"}' "$T2" "$SID_FULL" "$PROJ" \
+    | env HOME="$THOME" PATH="$SO:$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$R20A" bash "$HOOK"
+  sleep 0.5
+  if [ $off = no ]; then grep -q Hero "$TDIR/calls20a" 2>/dev/null && ok "chimes with sound on" || bad "no chime with sound on"
+  else [ -e "$TDIR/calls20a" ] && bad "played: $(cat "$TDIR/calls20a")" || ok "silent with sound off"
+       ls "$R20A/queue/"*.json >/dev/null 2>&1 && ok "still queued to read" || bad "nothing queued"; fi
+done
+rm -f "$THOME/.claude/speak-sound-off"
+
 # --- test 20b: a running app is left alone (F-0012) --------------------------
 # `open` tells a running app to show its window again, so a closed player came
 # back with every reply.

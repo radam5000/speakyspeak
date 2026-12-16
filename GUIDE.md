@@ -5,6 +5,7 @@ Install instructions are in [INSTALL.md](INSTALL.md). This is the full reference
 - [How SpeakySpeak works](#how-speakyspeak-works)
 - [The player](#the-player)
 - [The Playlist](#the-playlist)
+- [Just reading](#just-reading)
 - [A reply's own menu](#a-replys-own-menu)
 - [The gear menu](#the-gear-menu)
 - [The menu bar](#the-menu-bar)
@@ -75,11 +76,17 @@ The Playlist button at the foot (the up and down arrows) asks one question, **Wh
 | **Down the list** | Plays the reply you tap, then the one below it, and so on, including ones you've heard. |
 | **One reply, then stop** | Plays one reply, then stops. Press play for the next. |
 
-**When your iPhone or iPad has the audio, new replies play there even when you've switched to another app**, for an hour after you leave SpeakySpeak, counted again from each reply. iOS freezes an app you've left, so SpeakySpeak plays silence to stay awake, mixed in so it never stops your music or a call; it uses a little battery. It stops waiting when you come back, when you pause, when you pick **Mute all sessions**, when the audio moves to another device, or after an hour with nothing new. A reply that starts takes the sound like any podcast, locked or not: your music pauses, and AirPods, the lock screen and Control Center pause it. The one exception is right after another app took the sound, for dictation or a call: for a minute after it gives the sound back, a reply plays over that app instead, quietly ducking its sound, so it never cuts off the dictation, and AirPods and Control Center reach it once that minute is up, you lock the phone or you open SpeakySpeak. A reply you pause with AirPods stays on the lock screen, so a squeeze plays it again.
+**When your iPhone or iPad has the audio, new replies play there even when you've switched to another app**, for an hour after you leave SpeakySpeak, counted again from each reply. iOS freezes an app you've left, so SpeakySpeak plays silence to stay awake, mixed in so it never stops your music or a call; it uses a little battery. It stops waiting when you come back, when you pause, when you turn **Sound** off, when the audio moves to another device, or after an hour with nothing new. A reply that starts takes the sound like any podcast, locked or not: your music pauses, and AirPods, the lock screen and Control Center pause it. The one exception is right after another app took the sound, for dictation or a call: for a minute after it gives the sound back, a reply plays over that app instead, quietly ducking its sound, so it never cuts off the dictation, and AirPods and Control Center reach it once that minute is up, you lock the phone or you open SpeakySpeak. A reply you pause with AirPods stays on the lock screen, so a squeeze plays it again.
 
 How the list looks is in the gear menu: **Group by session** and **Hide heard replies**, below.
 
 Without Group by session, the list is newest on top, whichever answer you pick. The NOW and NEXT line inside the Playlist shows what will play next with your choice. Your choice is the same on all your devices.
+
+## Just reading
+
+Don't want a voice? Turn **Sound** off, in the gear menu, in Settings or in the menu bar. Every reply from every session still lands in the list, to read in full, and the line at the top says **Sound off** with a **Turn on** button.
+
+With the sound off, nothing is read aloud by itself and nothing chimes: not when a reply lands, not when a call or dictation ends, not from a media key. Press play on a reply and it reads that one, then goes quiet again. Next reply moves on in silence. It's the same on all your devices, and it stays off until you turn it on.
 
 ## A reply's own menu
 
@@ -95,7 +102,7 @@ Right-click a reply, in the list or on the page (on the iPhone and iPad, touch a
 ## The gear menu
 
 - **Back to what's playing**: the list and the page go back to the reply playing.
-- **Mute all sessions** (or **Unmute all sessions**): nothing is spoken until you unmute; replies still line up.
+- **Sound** (a tick when on): turn it off to use SpeakySpeak just for reading. See [Just reading](#just-reading).
 - **Group by session** (a tick when on): each session's replies sit together, in the order they were written, and the session with the newest reply is on top. The list holds still while you listen; a session moves up only when it says something new. Each session gets a big heading in its colour, with how many of its replies are new; the heading stays at the top while you scroll through that session, so you always know which one you're in. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way, under their own headings. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies before starting the next, and Down the list goes down the grouped list.
 - **Hide heard replies** (a tick when on): heard replies leave the list (the one playing stays), so the list is only what's still to hear. Down the list then passes them by too.
 - **Text size…**: opens a small panel above the controls, the same on every device: the small **A** for smaller, the big **A** for larger, the size between them to go back to the usual size. It stays open while you try sizes, so you watch the words change behind it; **Done**, or a tap anywhere else, closes it. On the Mac, ⌘+, ⌘− and ⌘0 do the same from the keyboard. The page changes fully, the list's headings and rows a little.
@@ -108,7 +115,7 @@ Right-click a reply, in the list or on the page (on the iPhone and iPad, touch a
 
 ## The menu bar
 
-SpeakySpeak's icon is a waveform in your menu bar. Click it for a short menu: what's playing and from which device (with **Play audio here** when it's another), **Play** or **Pause**, **Next reply**, **Mute all sessions**, **Show the player**, **Open at login** (on by default, so SpeakySpeak is there after a restart), **Update to Version N…** when one is out, and **Quit SpeakySpeak**.
+SpeakySpeak's icon is a waveform in your menu bar. Click it for a short menu: what's playing and from which device (with **Play audio here** when it's another), **Play** or **Pause**, **Next reply**, **Sound**, **Show the player**, **Open at login** (on by default, so SpeakySpeak is there after a restart), **Update to Version N…** when one is out, and **Quit SpeakySpeak**.
 
 Quit means quit: after Quit SpeakySpeak, replies stay silent and nothing reopens the app until you open it yourself (Spotlight, or your Applications folder). Closing the player's window only hides it; replies still play.
 
@@ -166,7 +173,8 @@ These files in `~/.claude/` change what is read and how it sounds. Create one wi
 | `speak-rate` | Words per minute for the macOS voice. |
 | `speak-name-first` | Exists = every reply opens with its session name (the `/rename` name, or the folder), so several sessions speaking in a row are easy to tell apart. |
 | `speak-prompt-chime` | Path to a sound file played when Claude is waiting on you. Absent means the macOS Hero sound. |
-| `speak-off` | Exists = nothing is rendered at all. A hard off switch. |
+| `speak-sound-off` | Exists = Sound is off in the app, so the waiting-on-you chime stays quiet too. The app makes and deletes it; use the Sound switch instead. |
+| `speak-off` | Exists = nothing is rendered at all. A hard off switch: replies don't reach the list either. |
 | `speak-quit` | Exists = the app was quit with Quit SpeakySpeak, so replies stay silent and nothing reopens it. Opening SpeakySpeak yourself deletes it. |
 | `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). |
 | `SPEAKYSPEAK_QUIET=1` (an environment variable, not a file) | Set in a process, the hook stays quiet for that Claude Code run only. |
@@ -226,7 +234,7 @@ When an update arrives, your commits and uncommitted edits are carried over on t
 
 Run `scripts/doctor.sh` in the folder you installed from: it checks everything a machine can check and prints the fix for each problem. Logs: `/tmp/claude-speech/hook.log` for rendering, `~/Library/Logs/SpeakySpeak/new.log` for the app.
 
-- **Nothing is spoken.** If the waveform isn't in the menu bar, the app was quit: open it again (Spotlight, or your Applications folder). Check `~/.claude/speak-off` doesn't exist, that the menu bar menu doesn't say Unmute all sessions, and that the player isn't paused. Then look at `hook.log`.
+- **Nothing is spoken.** If the waveform isn't in the menu bar, the app was quit: open it again (Spotlight, or your Applications folder). Check `~/.claude/speak-off` doesn't exist, that **Sound** is ticked in the menu bar menu, and that the player isn't paused. Then look at `hook.log`.
 - **Replies wait and nothing plays.** Press play once: after the app opens, nothing speaks until you do. If the foot says "Waiting: … is using the microphone", another app has the microphone on; press play to hear replies anyway, or turn off **Pause while you dictate** in Settings. See [When you talk](#when-you-talk).
 - **The player is gone.** Click the waveform in the menu bar, then **Show the player**.
 - **You clicked the wrong reply.** Press ⌘Z to go back to where you were.

@@ -2,7 +2,7 @@
 
 [![SpeakySpeak on a Mac: the list of replies, the read-along page with the passage being spoken lit, and the player.](docs/hero.png)](https://speakyspeak.com)
 
-**A Mac app that reads Claude Code's replies aloud.** When Claude finishes a turn, a Stop hook renders the reply with a local neural voice and the app plays it. Replies play **one at a time**, so several Claude Code sessions can run at once without talking over each other, and each reply's words are on screen, lit as they're spoken.
+**A Mac app that puts every Claude Code reply in one easy-to-read feed, and reads them aloud.** When Claude finishes a turn, a Stop hook renders the reply with a local neural voice and the app plays it. Replies play **one at a time**, so several Claude Code sessions can run at once without talking over each other, and each reply's words are on screen, lit as they're spoken.
 
 The voice runs on your Mac. No cloud text to speech, no API keys, no subscription. Free and MIT-licensed.
 
