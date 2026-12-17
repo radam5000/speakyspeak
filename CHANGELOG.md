@@ -2,6 +2,20 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 6 (build 864, 2026-12-17)
+
+**Listen to one session.** Hold a reply, in the list or on the page (right-click on a Mac), and choose **Mute all other sessions**. Only that session plays, on all your devices, until you unmute the others. The line at the top says which one.
+
+**New replies only plays no old ones.** After a reply you picked, it could go on with ones you hadn't heard from the evening before. Now a reply stops being new after an hour, when you play a later one, or when you choose New replies only again.
+
+**Menus where you'd look for them.** The Playlist (the arrows) has what plays next, which sessions play, Group by session, Hide heard replies and Clear up. The gear has the app's own things: Sound, Text size, Voice, Read replies and About. There is no second Settings page any more.
+
+**Hold a reply anywhere** for its menu, now on the page too, with **Copy**.
+
+**Read any reply, wherever the audio is.** When another device has the audio, a tap, a click or the arrow keys show that reply here, and the voice there goes on. Double tap or press play to hear it there, or Play audio here to hear it here.
+
+**Smoother moves.** Going from one reply to the next, the lists glide and the orange ring fades across instead of jumping.
+
 ## 5 (build 858, 2026-12-16)
 
 **The page holds still.** What you're reading stays where it is when new replies come in, on every device. It moves only to follow the words being read aloud, and if you scroll away from them it stays where you put it until you tap the orange arrow.

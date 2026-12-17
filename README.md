@@ -14,7 +14,7 @@ It is a playback layer, not a voice mode: it never touches your input, so you ke
 
 ## Feedback
 
-Found a bug or want something changed? Email **[hi@speakyspeak.com](mailto:hi@speakyspeak.com)** and a human reads it and replies. Prefer public tracking? Open a [GitHub Issue](https://github.com/radam5000/speakyspeak/issues). In the app: the gear ▸ Settings ▸ Report an issue.
+Found a bug or want something changed? Email **[hi@speakyspeak.com](mailto:hi@speakyspeak.com)** and a human reads it and replies. Prefer public tracking? Open a [GitHub Issue](https://github.com/radam5000/speakyspeak/issues). In the app: the gear ▸ About ▸ Report an issue.
 
 ## Claude installs it – that's the point
 

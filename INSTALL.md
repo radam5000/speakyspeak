@@ -173,11 +173,11 @@ Still stuck after the table? Email **hi@speakyspeak.com** with the step that fai
 
 All under `~/.claude/`, created by touching/writing the file — no file means default behavior.
 
-- `speak-when` — also Settings ▸ Speech ▸ Read replies: `end` (default: read when Claude finishes), `substantial` (read a long run as it works, skipping short lines), or `all`
+- `speak-when` — also the gear ▸ Read replies: `end` (default: read when Claude finishes), `substantial` (read a long run as it works, skipping short lines), or `all`
 - `speak-off` — hard kill; touch this file to stop rendering entirely (`rm -f` to re-enable)
 - `speak-rate` — words per minute, `say` engine only
 - `speak-voice` — `say` voice name (e.g. `Ava (Premium)`); absent = best installed voice is auto-probed
-- `speak-voice-kokoro` — Kokoro voice id (default `bf_lily`; ~54 voices in the model card). New voices must be cached online once (the warm daemon runs offline): picking a voice in Settings ▸ Speech does that by itself; after setting the file by hand, run `./install.sh` again
+- `speak-voice-kokoro` — Kokoro voice id (default `bf_lily`; ~54 voices in the model card). New voices must be cached online once (the warm daemon runs offline): picking a voice in the gear ▸ Voice does that by itself; after setting the file by hand, run `./install.sh` again
 - `speak-engine` — force `say` or `kokoro`; absent = kokoro when installed, else say
 - `speak-headless` — exists = `claude -p` and Agent SDK runs are read aloud too (quiet by default); for users who chat through an app that drives `claude -p`
 - `speak-name-first` — exists = every reply opens with its session name

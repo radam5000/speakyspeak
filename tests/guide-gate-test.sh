@@ -10,7 +10,7 @@ FAIL=0
 fresh() {
   rm -rf "$T/r"; mkdir -p "$T/r/tests" "$T/r/hooks" "$T/r/rebuild/Sources/Screen" "$T/r/rebuild/Mac/App"
   cp GUIDE.md "$T/r/"; cp tests/guide-coverage.py "$T/r/tests/"
-  cp rebuild/Sources/Screen/{Views,Model,SharedSettings}.swift "$T/r/rebuild/Sources/Screen/"
+  cp rebuild/Sources/Screen/{Views,Menus,Model,SharedSettings}.swift "$T/r/rebuild/Sources/Screen/"
   cp rebuild/Mac/App/MacApp.swift "$T/r/rebuild/Mac/App/"
   cp hooks/speak-reply.sh hooks/session-end.sh hooks/tts-daemon.py "$T/r/hooks/" 2>/dev/null
 }
@@ -35,11 +35,14 @@ PY
 
 fresh; expect "the real guide covers the real app" ""
 
-fresh; plant 's = s.replace("Toggle(\"Pause while you dictate\"", "Toggle(\"Brand new switch\", isOn: .constant(true))\n                    Toggle(\"Pause while you dictate\"", 1)' rebuild/Sources/Screen/Views.swift
-expect "a new Settings toggle with no guide entry" "Brand new switch"
+fresh; plant 's = s.replace("Toggle(\"Pause while you dictate\"", "Toggle(\"Brand new switch\", isOn: .constant(true))\n                    Toggle(\"Pause while you dictate\"", 1)' rebuild/Sources/Screen/Menus.swift
+expect "a new gear toggle with no guide entry" "Brand new switch"
 
-fresh; plant 's = s.replace("Button(\"Report an issue\")", "Button(\"Mystery row\")", 1)' rebuild/Sources/Screen/Views.swift
-expect "a new Settings row label with no guide entry" "Mystery row"
+fresh; plant 's = s.replace("Button(\"Report an issue\")", "Button(\"Mystery row\")", 1)' rebuild/Sources/Screen/Menus.swift
+expect "a new About row label with no guide entry" "Mystery row"
+
+fresh; plant 's = s.replace("SwitchLine(\"Hide heard replies\"", "SwitchLine(\"Odd new line\"", 1)' rebuild/Sources/Screen/Menus.swift
+expect "a new Playlist line with no guide entry" "Odd new line"
 
 fresh; plant 's = s.replace("#!/bin/bash", "#!/bin/bash\n# reads ~/.claude/speak-brandnew", 1)' hooks/speak-reply.sh
 expect "a new knob in the hook with no guide entry" "speak-brandnew"

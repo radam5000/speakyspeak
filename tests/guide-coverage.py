@@ -10,7 +10,9 @@ import re
 VIEWS = "rebuild/Sources/Screen/Views.swift"
 MAC = "rebuild/Mac/App/MacApp.swift"
 SHARED = "rebuild/Sources/Screen/SharedSettings.swift"
+MENUS = "rebuild/Sources/Screen/Menus.swift"
 src = open(VIEWS).read()
+menus = open(MENUS).read()
 mac = open(MAC).read()
 guide = open("GUIDE.md").read().lower()
 
@@ -20,8 +22,9 @@ def block(text, head):
     return text[start:m.start() if m else len(text)]
 
 labels = set()
-for head in ["struct SettingsPage: View {", "struct SpeechSection: View {", "struct PlaylistChoices: View {", "struct MoreMenu: View {", "struct RowMenu: View {"]:
-    v = block(src, head)
+for head in ["struct MoreMenu: View {", "struct RowMenu: View {", "struct SessionMenu: View {", "struct MuteItems: View {", "struct PlaylistCard: View {", "struct SessionsPage: View {", "struct AboutPage: View {"]:
+    v = block(menus, head)
+    labels |= set(re.findall(r'(?:MenuLine|SwitchLine|ActLine|LineLabel|Label|Link)\("([^"\\]+)"', v))
     labels |= set(re.findall(r'(?:Toggle|Button|Menu|LabeledContent|Picker|Section)\("([^"\\]+)"', v))
     labels |= set(re.findall(r'Toggle\(isOn:[^)]*\)\s*\{\s*VStack[^}]*?Text\("([^"\\]+)"', v, re.S))
 # Settings ▸ Speech ▸ Read replies: speak-when's three answers
@@ -33,7 +36,8 @@ labels |= set(re.findall(r'(?:Toggle|Button)\("([^"\\]+)"', block(mac, "struct M
 EXEMPT = {
     "Quit SpeakySpeak",       # says what it does
     "Play", "Pause",          # the play button's own words
-    "Done",                   # closes Settings
+    "Done",                   # closes About
+    "Back to Playlist",       # the back arrow, for VoiceOver
     "Try again",              # shows only after an update failed, with the reason
     "Replies come from",      # a status line in Settings, not a control
 }
@@ -41,7 +45,7 @@ for l in sorted(labels - EXEMPT):
     if l.lower() not in guide:
         print("control '%s'" % l)
 knobs = set()
-for f in ["hooks/speak-reply.sh", "hooks/session-end.sh", "hooks/tts-daemon.py", VIEWS, MAC, SHARED, "rebuild/Sources/Screen/Model.swift"]:
+for f in ["hooks/speak-reply.sh", "hooks/session-end.sh", "hooks/tts-daemon.py", VIEWS, MAC, SHARED, "rebuild/Sources/Screen/Model.swift", MENUS]:
     try:
         t = open(f).read()
     except OSError:
