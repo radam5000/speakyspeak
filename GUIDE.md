@@ -73,7 +73,7 @@ When the app opens, nothing speaks by itself until you press play once, so openi
 
 The Playlist button at the foot (the up and down arrows) has everything about which replies play and how the list is arranged. It opens as a short card; a line with an arrow opens its own page, and it all stays open until you tap outside it.
 
-- **What plays next**: the four answers below.
+- **What plays next**: the five answers below.
 - **Sessions**: which sessions play by themselves. Tap a name to mute it or turn it back on. **Only this** mutes all the others, including sessions you start later, so you can stay with one; the line at the top then says **Only** and its name. **Unmute all sessions** undoes it all. A muted session's replies still come in to read.
 - **Group by session**: each session's replies sit together, newest on top as in the plain list, and the session with the newest reply comes first. Each session gets a big heading in its colour, with how many of its replies are new; it stays at the top while you scroll through that session. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies, in the order they were written, before starting the next, and Down the list goes down the grouped list.
 - **Hide heard replies**: heard replies leave the list (the one playing stays), so the list is only what's still to hear. Down the list then passes them by too.
@@ -83,11 +83,12 @@ The Playlist button at the foot (the up and down arrows) has everything about wh
   - **Keep only the newest**: keeps the newest 50, 30, 20, 10 or 5 replies and removes the rest.
   - **Delete all replies**: removes everything, after asking.
 
-**What plays next** has four answers:
+**What plays next** has five answers:
 
 | Answer | What it does |
 | --- | --- |
 | **New replies only** | Plays each new reply when it arrives. Doesn't play older replies you haven't heard; tap one to play it. A reply counts as new if it arrives while the app is open, on whichever device has the audio; ones that came while you were paused wait for play. It stops being new after an hour, when you play a later reply, or when you choose New replies only again. This is the default. |
+| **Unheard, newest first** | Plays every reply you haven't heard, newest first, down to the oldest. A reply that arrives while it plays goes next. |
 | **Unheard, oldest first** | Plays every reply you haven't heard, oldest first, so a backlog plays in the order it happened. Then plays new replies as they arrive. |
 | **Down the list** | Plays the reply you tap, then the one below it, and so on, including ones you've heard. |
 | **One reply, then stop** | Plays one reply, then stops. Press play for the next. |

@@ -2,6 +2,10 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 7 (build 868, 2026-12-18)
+
+**Unheard, newest first.** A new answer in the Playlist's What plays next: every reply you haven't heard, from the newest down to the oldest. A reply that arrives while it plays goes next.
+
 ## 6 (build 864, 2026-12-17)
 
 **Listen to one session.** Hold a reply, in the list or on the page (right-click on a Mac), and choose **Mute all other sessions**. Only that session plays, on all your devices, until you unmute the others. The line at the top says which one.
