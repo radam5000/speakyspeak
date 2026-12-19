@@ -134,7 +134,7 @@ Run `scripts/doctor.sh` first: it checks everything below that a machine can che
 | Voice sounds robotic / like the built-in macOS voice | The neural voice isn't installed, or the active voice isn't cached (see the delay row above) | `./setup.sh` again; or, for a better macOS voice, System Settings → Accessibility → Spoken Content → System Voice (e.g. Ava Premium), which the hook finds automatically |
 | No menu-bar icon | App isn't running | `open ~/Applications/SpeakySpeak.app` |
 | Silent, and `hook.log` says `scripted run (sdk-cli) not read aloud` | The session runs through `claude -p` or the Agent SDK, which SpeakySpeak keeps quiet by default | `touch ~/.claude/speak-headless` |
-| Replies line up but none plays, or one pauses by itself | After the app opens, nothing plays until play is pressed once. Or another app has the microphone on and SpeakySpeak waits for it: the player's foot says which app | Press play once; close the app that holds the microphone, or turn off the gear ▸ Settings ▸ "Pause while you dictate" |
+| Replies line up but none plays, or one pauses by itself | After the app opens, nothing plays until play is pressed once. Or another app has the microphone on and SpeakySpeak waits for it: the player's foot says which app | Press play once; close the app that holds the microphone, or turn off **Pause while you dictate** in the gear menu |
 | "Update to Version N…" fails | The clone has edits that touch the same lines as the update; the updater left it exactly as it was | In the clone: commit the edits, `git fetch && git rebase @{u}`, resolve, `./install.sh`. `/tmp/claude-speech/update.log` has the detail |
 
 Still stuck after the table? Email **hi@speakyspeak.com** with the step that failed and the last lines of `/tmp/claude-speech/hook.log` — a human reads it and replies.
@@ -189,6 +189,8 @@ Full architecture and the queue contract: [README.md](README.md). Every control:
 ## Next: hand them the guide
 
 Installation done (step 4 asked and answered). Tell the user three things about the app: click the waveform in the menu bar, then **Show the player**, to see every reply with its text; after the app opens, nothing speaks until they press play once; and replies pause by themselves while another app uses the microphone (dictation, a call). Then point them at [GUIDE.md](GUIDE.md) and say what it covers: what every control does, and a suggested setup for running several sessions at once. If they run more than one Claude Code session, the Playlist's **Unheard, oldest first** (a backlog plays in the order it happened) and a reply's **Play this session** are the most useful things in it.
+
+**Their iPhone or iPad (optional).** Mention it in one sentence: the same replies, to hear or read, are in the free SpeakySpeak app for iPhone and iPad (iOS 18 or newer), in public beta. On the iPhone or iPad they open https://testflight.apple.com/join/mKDku7Kh, install Apple's TestFlight app if it asks, then SpeakySpeak. It needs the same Apple Account, with iCloud on, as this Mac; there is nothing else to set up. The next reply shows up there within a minute or so.
 
 ## Uninstall
 

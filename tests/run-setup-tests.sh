@@ -59,6 +59,18 @@ run ./setup.sh --no-neural --quiet && ok "a second run is fine" || bad "second r
 N=$(jq '[.hooks[][].hooks[].command | select(test("hooks/(speak-reply|session-end)"))] | length' "$H/.claude/settings.json")
 [ "$N" = 4 ] && ok "and adds no second set of hooks" || bad "$N hooks after two runs"
 
+echo "download: the signature check (19 Dec: it refused the real app most of the time)"
+# codesign keeps writing after the team line, as the real one does; piped into grep -q under
+# pipefail that read as "not signed". spctl is a stub: the test build is not notarized.
+mkdir -p "$T/z"; cp -R "$NEWAPP" "$T/z/SpeakySpeak.app"; ditto -c -k --keepParent "$T/z/SpeakySpeak.app" "$T/app.zip"
+printf '#!/bin/bash\n[ "$1" = -dvv ] || exit 0\n{ echo "Format=app"; echo "TeamIdentifier=$(cat "%s/team")"; for i in $(seq 1 20000); do echo "Sealed Resources $i"; done; } >&2\n' "$T" > "$ST/codesign"
+printf '#!/bin/bash\nexit 0\n' > "$ST/spctl"; chmod +x "$ST/codesign" "$ST/spctl"
+getapp() { X="SPEAKYSPEAK_TEST_APP=" X2="SPEAKYSPEAK_APP_ZIP=$T/app.zip" run bash -c "export SPEAKYSPEAK_APPS='$T/$1'; set -euo pipefail; source scripts/get-app.sh; get_app"; }
+echo 878A8G2XHU > "$T/team"; getapp good && [ -d "$T/good/SpeakySpeak.app" ] && ok "the developer's app is accepted" || { bad "the developer's app was refused"; cat "$T/out"; }
+echo 0000000000 > "$T/team"; getapp wrong && bad "another team's app was accepted" || has "$T/out" "nothing was installed" "another team's app is refused"
+[ ! -d "$T/wrong/SpeakySpeak.app" ] && ok "and not installed" || bad "another team's app is in place"
+rm "$ST/codesign" "$ST/spctl"
+
 echo "encoder: what the hook asks of the app"
 E="$H/Applications/SpeakySpeak.app/Contents/MacOS/SpeakySpeak"
 "$E" --encode /nonexistent.wav "$T/x.m4a" && bad "a missing file passed" || ok "a missing file fails, quietly"

@@ -28,7 +28,7 @@ The whole trip, from Claude finishing a reply to you hearing it:
 4. **Your Mac turns it into audio.** With the Kokoro neural voice installed, a small always-on helper renders it in about half a second; otherwise the macOS voice reads it. The audio is evened out to normal speech loudness. Rendering happens on your Mac.
 5. **The app plays it.** SpeakySpeak lives in your menu bar (a waveform) and in one window, the player. Replies play one at a time, never over each other, in the order the [Playlist](#the-playlist) says.
 
-**Your iPhone and iPad.** Each reply, its words and its audio, is also saved to your own iCloud, in SpeakySpeak's private space that only your Apple ID can read. That is how the SpeakySpeak app for iPhone and iPad (coming soon) shows the same replies, and how heard and not heard stay the same on every device. 
+**Your iPhone and iPad.** Each reply, its words and its audio, is also saved to your own iCloud, in SpeakySpeak's private space that only your Apple ID can read. That is how the SpeakySpeak app for iPhone and iPad (in public beta: [join it on TestFlight](https://testflight.apple.com/join/mKDku7Kh), on the iPhone or iPad) shows the same replies, and how heard and not heard stay the same on every device. 
 
 **One device has the audio.** Every sound comes from one of your devices, and it stays that one until you move it. The line at the top of the app says which: a green light, "Playing from this Mac", on the device with the audio, and a red one, "Playing from" and its name, on all the others. Play, pause, next, speed, the scrubber and a double tap on a reply do the same thing wherever you press them: they act on the device with the audio. To hear it on the one in your hand, tap **Play audio here**: it goes on from the same word and the other goes quiet. Nothing else ever moves it. The other devices follow along, with the same reply ringed and the same words lit.
 
@@ -226,7 +226,7 @@ defaults write com.googlecode.iterm2 RemoveAddTabButton -bool true   # the optio
 
 **Coming back to a pile of replies?** Pick **Unheard, oldest first** in the Playlist and they play oldest first, in the order they happened. Or right-click a reply and choose **Play this session** to hear one project's story from where you left it.
 
-**Clear the list before you walk away.** Once you've read everything, **the gear ▸ Clear up ▸ Clear played replies** (or **Mark all as heard**), and every reply you hear after that is news, not backlog.
+**Clear the list before you walk away.** Once you've read everything, **the Playlist ▸ Clear up ▸ Clear played replies** (or **Mark all as heard**), and every reply you hear after that is news, not backlog.
 
 ## Changing it yourself
 

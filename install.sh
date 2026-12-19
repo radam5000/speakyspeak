@@ -87,7 +87,9 @@ PL
   # trust nothing: confirm launchd actually has it running
   ok=0
   for _ in $(seq 1 20); do
-    launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -q 'state = running' && { ok=1; break; }
+    # read whole, never piped into grep -q: pipefail turns the closed pipe into a failure
+    state=$(launchctl print "$DOMAIN/$LABEL" 2>/dev/null) || state=""
+    [[ "$state" == *"state = running"* ]] && { ok=1; break; }
     sleep 0.5
   done
   if [ "$ok" = 1 ]; then

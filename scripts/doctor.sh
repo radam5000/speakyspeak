@@ -24,17 +24,12 @@ ARCH="${SPEAKYSPEAK_DOCTOR_ARCH:-$(uname -m)}"
 echo "This Mac"
 maj=${OSV%%.*}; rest=${OSV#*.}; min=${rest%%.*}; [ "$rest" = "$OSV" ] && min=0
 if [ "$maj" -gt 15 ] || { [ "$maj" -eq 15 ] && [ "$min" -ge 6 ]; }; then ok "macOS $OSV"
-else fix "macOS $OSV is too old (15.6 is the oldest that can build the app)" "System Settings > General > Software Update"; fi
+else fix "macOS $OSV is too old (SpeakySpeak needs 15.6 or newer)" "System Settings > General > Software Update"; fi
 
 if ! xcode-select -p >/dev/null 2>&1; then
   fix "Apple's command line tools are not installed" "run: xcode-select --install   (a window opens; click Install. It is free, about 1.3 GB, and macOS may ask for your Mac password. Then run this again)"
 else
   ok "Apple's command line tools"
-  if sdk=$(bash scripts/pick-sdk.sh 2>/tmp/speakyspeak-sdk.log); then
-    ok "they can build the app${sdk:+ (using $(basename "$sdk"))}"
-  else
-    fix "Apple's command line tools cannot build the app" "look for a Command Line Tools update in System Settings > General > Software Update. If there is none: \"Command Line Tools for Xcode 26\" or newer from https://developer.apple.com/download/all/ (free Apple account). Then run this again"
-  fi
 fi
 
 if command -v jq >/dev/null 2>&1; then ok "jq"
@@ -89,8 +84,8 @@ for e in Stop PostToolUse Notification SessionEnd; do
   jq -e --arg e "$e" '[.hooks[$e][]?.hooks[]?.command // ""] | any(test("speak-reply.sh|session-end.sh"))' "$CFG/settings.json" >/dev/null 2>&1 || evs="$evs $e"
 done
 [ -z "$evs" ] && ok "Claude Code calls it (4 hooks)" || fix "Claude Code does not call it for:$evs" "run: bash scripts/wire-hooks.sh"
-[ -f "$HOME/.claude/speak-off" ] && fix "speech is switched off" "run: rm ~/.claude/speak-off   (or Settings > Speech > Speak Claude's replies)"
-{ [ "$(defaults read com.adamraabe.SpeakySpeak.next.mac allMuted 2>/dev/null)" = 1 ] || [ "$(defaults read com.adamraabe.SpeakySpeak muted 2>/dev/null)" = 1 ]; } && note "every session is muted: menu bar waveform > Unmute all sessions"
+[ -f "$HOME/.claude/speak-off" ] && fix "speech is switched off" "run: rm ~/.claude/speak-off"
+{ [ "$(defaults read com.adamraabe.SpeakySpeak.next.mac allMuted 2>/dev/null)" = 1 ] || [ "$(defaults read com.adamraabe.SpeakySpeak muted 2>/dev/null)" = 1 ]; } && note "Sound is off, so nothing plays by itself: click the waveform in the menu bar and tick Sound"
 if [ -x "$HOME/.local/bin/mlx_audio.tts.generate" ]; then
   a=/tmp/claude-speech/render/daemon.alive
   if [ -f "$a" ] && [ $(( $(date +%s) - $(/usr/bin/stat -f %m "$a") )) -le 10 ]; then ok "the neural voice is ready"

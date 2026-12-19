@@ -37,9 +37,12 @@ get_app() {
   ditto -x -k "$tmp/app.zip" "$tmp" || { echo "ERROR: the download is not a zip"; rm -rf "$tmp"; return 1; }
   local app="$tmp/SpeakySpeak.app"
   [ -d "$app" ] || { echo "ERROR: no SpeakySpeak.app in the download"; rm -rf "$tmp"; return 1; }
-  # signed by Adam's team and notarized, or nothing is installed
+  # signed by Adam's team and notarized, or nothing is installed. codesign's answer is read
+  # whole first: piped into grep -q under install.sh's pipefail, grep left at the match, codesign
+  # died of the closed pipe, and a good app was refused most of the time (7 of 10 in one test, 19 Dec).
+  local signer; signer=$(codesign -dvv "$app" 2>&1) || signer=""
   if ! codesign --verify --deep --strict "$app" 2>/dev/null \
-     || ! codesign -dvv "$app" 2>&1 | grep -q 'TeamIdentifier=878A8G2XHU' \
+     || [[ $'\n'"$signer"$'\n' != *$'\nTeamIdentifier=878A8G2XHU\n'* ]] \
      || ! spctl -a -t exec "$app" 2>/dev/null; then
     echo "ERROR: the downloaded app is not signed and notarized by SpeakySpeak's developer; nothing was installed"
     rm -rf "$tmp"; return 1

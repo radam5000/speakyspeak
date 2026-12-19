@@ -40,7 +40,7 @@ Prefer to drive? INSTALL.md doubles as a human walkthrough – every step is one
 | **Apple's command line tools**, free | They bring git, which gets SpeakySpeak and its updates. Full Xcode works too, but you don't need it | Your Mac offers them: click Install. About 1.3 GB, and macOS may ask for your Mac password |
 | **Internet, and about 1.5 GB free** (3 GB with Apple's tools) | The voice is downloaded once, then works offline | `./setup.sh --no-neural` skips it and uses the macOS voice |
 
-Optional: **Apple silicon** (M1 or newer) gets the neural voice; an Intel Mac uses the macOS voice. The neural voice speaks **English** only. **iCloud** carries your replies to the SpeakySpeak app for iPhone and iPad (coming soon); without it the Mac works the same on its own.
+Optional: **Apple silicon** (M1 or newer) gets the neural voice; an Intel Mac uses the macOS voice. The neural voice speaks **English** only. **iCloud** carries your replies to the SpeakySpeak app for iPhone and iPad (in public beta: [join it on TestFlight](https://testflight.apple.com/join/mKDku7Kh)); without it the Mac works the same on its own.
 
 Not needed: Homebrew, an API key, another account or subscription, Xcode, or permission to use your microphone.
 
