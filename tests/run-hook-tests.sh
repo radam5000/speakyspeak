@@ -594,6 +594,28 @@ wait
 [ "$(qtext "$R24e")" = "Done." ] && ok "spoke the second Done." || bad "text is '$(qtext "$R24e")'"
 [ "$(cat "$R24e/.seen-$SID" 2>/dev/null)" = a2 ] && ok ".seen marks the new entry" || bad ".seen is '$(cat "$R24e/.seen-$SID" 2>/dev/null)'"
 
+# --- test 25: the link is this session's own (12/19) ------------------------
+# A side session that reads the git log has the main session's link in its
+# transcript, later than its own; the Claude button then opened the wrong one.
+echo "test 25: the Claude button's link is the session's own, never one it read"
+OWN=https://claude.ai/code/session_01OwnOwnOwnOwn; MAIN=https://claude.ai/code/session_01MainMainMain
+t25() {  # $1 = file, $2 = the session id on its own bridge entry ("" for no entry)
+  { [ -n "$2" ] && printf '{"type":"system","subtype":"bridge_status","sessionId":"%s","url":"%s","content":"on"}\n' "$2" "$OWN"
+    e_user u1 "what changed?"; e_tooluse a1 ""
+    printf '{"type":"user","uuid":"u2","message":{"content":[{"type":"tool_result","content":"Claude-Session: %s"}]},"toolUseResult":{"stdout":"{\\"type\\":\\"system\\",\\"subtype\\":\\"bridge_status\\",\\"url\\":\\"%s\\"}"}}\n' "$MAIN" "$MAIN"
+    e_text a2 "Two commits."; } > "$1"
+}
+qlink() { jq -r '.link // "none"' "$1/queue/"*.json 2>/dev/null | head -1; }
+t25 "$TDIR/t25a.jsonl" "$SID_FULL"; run_hook "$TDIR/t25a.jsonl" "$TDIR/root25a"
+[ "$(qlink "$TDIR/root25a")" = "$OWN" ] && ok "its own link, not the one in the git log" || bad "link is '$(qlink "$TDIR/root25a")'"
+t25 "$TDIR/t25b.jsonl" ""; run_hook "$TDIR/t25b.jsonl" "$TDIR/root25b"
+[ "$(qlink "$TDIR/root25b")" = none ] && ok "no link of its own: none, not another session's" || bad "link is '$(qlink "$TDIR/root25b")'"
+t25 "$TDIR/t25c.jsonl" "the-session-it-was-forked-from"; mkdir -p "$THOME/.claude/sessions"
+printf '{"sessionId":"%s","bridgeSessionId":"session_01LiveLiveLive","updatedAt":2}' "$SID_FULL" > "$THOME/.claude/sessions/1.json"
+printf '{"sessionId":"another","bridgeSessionId":"session_01MainMainMain","updatedAt":3}' > "$THOME/.claude/sessions/2.json"
+run_hook "$TDIR/t25c.jsonl" "$TDIR/root25c"; rm -r "$THOME/.claude/sessions"
+[ "$(qlink "$TDIR/root25c")" = https://claude.ai/code/session_01LiveLiveLive ] && ok "the live session file comes first" || bad "link is '$(qlink "$TDIR/root25c")'"
+
 echo
 echo "hook tests: $PASS passed, $FAIL failed"
 [ "$FAIL" -eq 0 ]

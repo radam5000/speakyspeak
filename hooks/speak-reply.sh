@@ -781,10 +781,21 @@ mv "$QUEUE/.tmp-$id.m4a" "$QUEUE/$id.m4a"
 WORDS_FILE="$QUEUE/.tmp-$id.words.json"
 [ -s "$WORDS_FILE" ] || WORDS_FILE=/dev/null
 # `link` is the session on claude.ai, for the iPhone's "Open in Claude" (11/30).
-# Claude Code writes it into the transcript only while Remote Control is on,
-# as "Claude-Session: https://claude.ai/code/session_..."; absent otherwise.
+# Only from what Claude Code records about THIS session, never from text found in
+# the transcript: until 12/19 the last "Claude-Session: ..." line anywhere in it
+# won, so a side session that had read the git log (every commit carries its own
+# session's link) opened the main session instead. First the live session file
+# (Remote Control on), then the transcript's own bridge_status entry; absent otherwise.
 link=""
-[ -f "$t" ] && link=$(grep -o 'Claude-Session: https://claude\.ai/code/session_[A-Za-z0-9]\{10,\}' "$t" 2>/dev/null | tail -1 | sed 's/^Claude-Session: //')
+bridge=$(jq -rs --arg sid "$full_sid" \
+  '[.[] | select(.sessionId == $sid and (.bridgeSessionId // "") != "")] | sort_by(.updatedAt) | last | .bridgeSessionId // empty' \
+  "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/sessions/*.json 2>/dev/null)
+if [ -n "$bridge" ]; then link="https://claude.ai/code/$bridge"
+elif [ -f "$t" ]; then
+  link=$(grep -F '"bridge_status"' "$t" 2>/dev/null | jq -rR --arg sid "$full_sid" \
+    'fromjson? | select(type == "object" and .type == "system" and .subtype == "bridge_status" and (.sessionId // $sid) == $sid) | .url // empty' 2>/dev/null | tail -1)
+fi
+printf '%s' "$link" | grep -Eq '^https://claude\.ai/code/session_[A-Za-z0-9]{10,}$' || link=""
 md=""; [ "$kind" = reply ] && md=$text
 if jq -n --arg session "$sid" --arg project "$proj" --arg title "$title" --arg preview "$preview" --arg text "$clean" --argjson created "$stamp" \
   --arg md "$md" --arg link "$link" --slurpfile words "$WORDS_FILE" \

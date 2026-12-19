@@ -2,6 +2,12 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
 
+## 8 (build 871, 2026-12-19)
+
+**The Claude button opens the right session.** With two sessions open in the same project, it could open the other one. It now always goes to the session the reply came from. Replies already in your list keep the link they came with.
+
+**Installs and updates go through.** The installer often refused the real app as "not signed and notarized", for new installs and for updates. Fixed.
+
 ## 7 (build 868, 2026-12-18)
 
 **Unheard, newest first.** A new answer in the Playlist's What plays next: every reply you haven't heard, from the newest down to the oldest. A reply that arrives while it plays goes next.
