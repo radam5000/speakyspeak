@@ -4,9 +4,11 @@ Install instructions are in [INSTALL.md](INSTALL.md). This is the full reference
 
 - [How SpeakySpeak works](#how-speakyspeak-works)
 - [The player](#the-player)
-- [The Playlist](#the-playlist)
+- [The list](#the-list)
+- [What plays](#what-plays)
 - [Just reading](#just-reading)
 - [A reply's own menu](#a-replys-own-menu)
+- [Several replies at once](#several-replies-at-once)
 - [The gear menu](#the-gear-menu)
 - [The menu bar](#the-menu-bar)
 - [Keys](#keys)
@@ -26,84 +28,93 @@ The whole trip, from Claude finishing a reply to you hearing it:
 2. **The hook picks the words.** It reads the session's transcript and takes everything Claude wrote since your last message, so a reply split around a tool call is read in one piece and nothing is read twice.
 3. **It cleans them up for listening.** Code blocks are dropped, except text Claude hands you to paste (a block under a `===== PASTE THIS =====` line): that is read after "Paste this:", unless it is a command. Links read as their text, bare web addresses as "link", file paths as just the file name, slash commands as words ("code review"), arrows as "to", and emoji and markdown symbols disappear. The reply opens with the time it finished, and with the session name too if you turn that on.
 4. **Your Mac turns it into audio.** With the Kokoro neural voice installed, a small always-on helper renders it in about half a second; otherwise the macOS voice reads it. The audio is evened out to normal speech loudness. Rendering happens on your Mac.
-5. **The app plays it.** SpeakySpeak lives in your menu bar (a waveform) and in one window, the player. Replies play one at a time, never over each other, in the order the [Playlist](#the-playlist) says.
+5. **The app plays it.** SpeakySpeak lives in your menu bar (a waveform) and in one window, the player. Replies play one at a time, never over each other, in the order you choose under [What plays](#what-plays).
 
-**Your iPhone and iPad.** Each reply, its words and its audio, is also saved to your own iCloud, in SpeakySpeak's private space that only your Apple ID can read. That is how the SpeakySpeak app for iPhone and iPad (in public beta: [join it on TestFlight](https://testflight.apple.com/join/mKDku7Kh), on the iPhone or iPad) shows the same replies, and how heard and not heard stay the same on every device. 
+**Your iPhone and iPad.** Each reply, its words and its audio, is also saved to your own iCloud, in SpeakySpeak's private space that only your Apple Account can read. That is how the SpeakySpeak app for iPhone and iPad (in public beta: [join it on TestFlight](https://testflight.apple.com/join/mKDku7Kh), on the iPhone or iPad) shows the same replies, and how heard and not heard stay the same on every device.
 
-**One device has the audio.** Every sound comes from one of your devices, and it stays that one until you move it. The line at the top of the app says which: a green light, "Playing from this Mac", on the device with the audio, and a red one, "Playing from" and its name, on all the others. Play, pause, next, speed, the scrubber and a double tap on a reply do the same thing wherever you press them: they act on the device with the audio. To hear it on the one in your hand, tap **Play audio here**: it goes on from the same word and the other goes quiet. Nothing else ever moves it. The other devices follow along, with the same reply ringed and the same words lit.
+**One device has the audio.** Every sound comes from one of your devices, and it stays that one until you move it. The line at the top of the app says which: a green light and "On this Mac" on the device with the audio, a red light and that device's name on all the others. Play, pause, next, speed, the scrubber and a double tap on a reply do the same thing wherever you press them: they act on the device with the audio. To hear it on the one in your hand, tap **Play audio here**: it goes on from the same word and the other goes quiet. Nothing else ever moves it. The other devices follow along, with the same reply ringed and the same words lit.
 
 **Reading on another device.** On a device without the audio, a tap, a click or the arrow keys show that reply there to read, and the voice goes on where it is; the reply speaking keeps its little sound mark in the list. Double tap it, or press play, to hear it on the device with the audio; tap **Play audio here** to hear it on this one. AirPods, headphones and the lock screen control the device with the audio.
 
-**What to expect away from home.** On the same Wi-Fi a tap acts at once (the iPhone and iPad ask once to find devices on your local network: say Allow). Elsewhere it goes through iCloud and can take from a few seconds to about 20. A device with the audio that goes to sleep says so ("iPhone is asleep"): a tap may still wake it. If it's off or out of reach, the line says it can't be reached, and you can open SpeakySpeak on it or tap **Play audio here**. A small message says so when it happens, then fades. Only your own devices join in: each first proves it holds a key kept in your iCloud, so on a cafe's or a hotel's Wi-Fi nobody else can see what plays or change it.
+**What to expect away from home.** On the same Wi-Fi a tap acts at once (the iPhone and iPad ask once to find devices on your local network: say Allow). Elsewhere it goes through iCloud and can take from a few seconds to about 20. A device with the audio that goes to sleep says so: a tap may still wake it. If it's off or out of reach, the line says it can't be reached, and you can open SpeakySpeak on it or tap **Play audio here**. A small message says so when it happens, then fades. Only your own devices join in: each first proves it holds a key kept in your iCloud, so on a cafe's or a hotel's Wi-Fi nobody else can see what plays or change it.
 
 Signed out of iCloud, or with iCloud off for SpeakySpeak, the Mac works exactly the same on its own.
 
-**Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, the menu bar menu says **Update to Version N…**. It updates the folder you installed from, gets the new app (signed and notarized by Apple), and relaunches in about a minute, keeping any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). A reply you paused stays paused through the relaunch.
+**Updates.** Once a day SpeakySpeak checks whether a new version is out. When one is, the menu bar menu says **Update to Version N…**. It updates the folder you installed from, gets the new app (signed and notarized by Apple), and relaunches in about a minute, keeping any changes you made yourself (see [Changing it yourself](#changing-it-yourself)). The reply you were on is still there after the relaunch, at the same place.
+
+**Different versions on your devices** are fine. A Mac on this version and an iPhone still on the one before share the same replies, marks and settings; update each when it suits you.
 
 What leaves your Mac: the daily update check and the app download (both from GitHub), and your replies to your own private iCloud. The app sends nothing about you or your replies anywhere else. There is no telemetry.
 
 ## The player
 
-One window. Open it from the menu bar (**Show the player**). It has two parts, the list of replies and the read-along page, side by side when the window is wide and one at a time when it is narrow.
+One window. Open it from the menu bar (**Show the player**). It has the list of replies on the left and the page on the right, side by side when the window is wide and one at a time when it is narrow.
 
-- **The list**: every reply, newest on top, with its session's name, the time it finished and how long it plays. A filled dot means not heard; a heard reply has a ✓ and fades back. Each session has its own soft colour.
-- **The read-along page**: every reply on one page, in the list's order, laid out as Claude wrote it (lists, headings, code), each in its own box. The passage being spoken is lit, and the page follows the voice, on into the next reply when it starts. Scroll it yourself and it stays where you put it for a few seconds, then goes back to the voice.
-- **The orange ring** marks the reply playing (or the one you picked), round its row in the list and round its box on the page. When it is out of sight, a soft orange glow at the top or bottom edge says which way it is, and a small orange arrow at the foot points to it (with the list and the page side by side, on the line between them). Click the arrow to go back to it; if its session is folded, the arrow opens it on the way. A folded session whose heading is in sight needs no arrow: the heading stands in for the reply. **Back to what's playing** (in the gear menu) brings everything back to it.
-- **Clicking**: click a reply, in the list or anywhere in its box on the page, and the ring moves to it. If something is playing, it plays now; if nothing is, it waits there for you to press play, so you can read in a quiet room. A double-click plays. Click a passage on the page to play from there. Moved by accident? **⌘Z** goes back to where you were.
-- **Narrow window**: the list first. Click a reply to open its page. To go back to the list, swipe right with two fingers on the trackpad (on the iPhone and iPad, swipe from the left edge).
+- **The line at the top** always says what the player is doing: **Reading** and the session's name, **Waiting for a new reply**, **Paused**, or why it waits. Click it to go to the words being read, from wherever you are; **⌘L** does the same. The voice carries on as it was.
+- **A new reply says so.** The line at the top lights up with its session's name, a soft chime sounds, and a white button counts the ones waiting (**2 new**). Click the button to go to them. Nothing you're reading moves.
+- **The page**: every reply in full, in the list's order, laid out as Claude wrote it (lists, headings, tables, code). The passage being spoken is lit, and the page follows the voice, on into the next reply when it starts. A table lights up row by row; where its columns don't fit, on an iPhone say, each row becomes a short block.
+- **The orange ring** marks the reply being read, or the one you picked, in the list and on the page. When it is out of sight, a soft orange glow and a small arrow say which way it is. Click the arrow to go back to it.
+- **Clicking**: click a reply, in the list or on the page, and the ring moves to it. If something is playing, that reply plays now; if nothing is, it waits there for you to press play, so you can read in a quiet room. A double-click plays. Click a passage to play from there. Moved by accident? **⌘Z** goes back to where you were.
+- **Narrow window**: the list first. Click a reply to open its page, and **Replies** at the top left goes back to the list (or swipe right with two fingers; on the iPhone and iPad, swipe from the left edge).
 
-**At the foot**, a line and seven buttons:
+What you're looking at stays where it is. New replies come in above or below it, and nothing on screen jumps. The page moves by itself only to keep up with the voice. Scroll away from the words being read and it stays where you put it, until you click the arrow or the line at the top.
 
-- **NOW and NEXT** (only when the window is narrow, so the list isn't beside the page): the reply playing, then the ones that play after it, as small pills you can click to play. Slide them sideways to see more; they slide back after 30 seconds. When nothing more will play by itself, the line says why ("Stops after this reply", "Paused. New replies wait until you press play.").
-- **The scrubber**: where you are in the reply. Drag or click to move.
-- **Speed**: a small dial, the needle straight up at 1×. Click it to pick a speed from 0.75× to 2×.
-- **Playlist**: how replies play next. See [The Playlist](#the-playlist).
-- **Back 10 seconds** (left of play): the voice goes back 10 seconds in the reply.
-- **Play and pause.** When everything has been heard, the player waits and plays the next reply the moment it lands. Pause stays paused: new replies wait, and the player says how many ("3 waiting", at the top of a wide window or in the NEXT line of a narrow one), until you press play. Then the paused reply goes on from its place and the waiting ones follow. A pause from AirPods, headphones or the lock screen works the same, and so does taking your headphones out. A new reply comes in smoothly: the list makes room, it fades in at the top, and it glows for a moment.
-- **Next reply** (right of play): skips to the reply that plays next.
-- **The Claude button** (Claude's spark): opens the reply's own session in the Claude app (or claude.ai), for sessions with Remote Control on. It turns orange while a reply plays, on this device or the one with the audio, and while the reply picked is on screen.
-- **The Playlist** (the up and down arrows): what plays next, which sessions play, and how the list is arranged. See [The Playlist](#the-playlist).
-- **The gear**: the app itself: sound, voice, text size and About. See [The gear menu](#the-gear-menu).
+**The buttons at the bottom**, the same on every device:
 
-Hold a reply anywhere, in the list or on the page (right-click on a Mac), for what you can do with it and its session: [its own menu](#a-replys-own-menu).
+- **The line over them** is the reply being read: drag or click to move in it.
+- **Speed**: a small dial, the needle straight up at 1×. Click it for 0.75× to 2×.
+- **Back 10 seconds**.
+- **Play and pause.** Filled orange: a reply is being read. An orange ring: nothing is being read, and the next new reply starts by itself. Gray: it stays quiet until you press play. Pause stays paused: new replies wait, and the line at the top says how many.
+- **Next reply**: skips to the one that plays next.
+- **The Claude button** (Claude's spark): opens the reply's own session in the Claude app or on claude.ai, for sessions with Remote Control on.
 
-When the app opens, nothing speaks by itself until you press play once, so opening it never starts a voice.
+**New replies start by themselves** is a switch that shows while nothing is being read. Say you paused, and there are five replies you don't need right now. Turn it on and it stays quiet until the next new reply comes in, reads that one, and leaves the older ones for later. Press play to hear those.
 
-## The Playlist
+When the app opens, nothing speaks by itself until you press play once. The reply you were on is still under the play button, at the same place.
 
-The Playlist button at the foot (the up and down arrows) has everything about which replies play and how the list is arranged. It opens as a short card; a line with an arrow opens its own page, and it all stays open until you tap outside it.
+## The list
 
-- **What plays next**: the five answers below.
-- **Sessions**: which sessions play by themselves. Tap a name to mute it or turn it back on. **Only this** mutes all the others, including sessions you start later, so you can stay with one; the line at the top then says **Only** and its name. **Unmute all sessions** undoes it all. A muted session's replies still come in to read.
-- **Group by session**: each session's replies sit together, newest on top as in the plain list, and the session with the newest reply comes first. Each session gets a big heading in its colour, with how many of its replies are new; it stays at the top while you scroll through that session. Tap a heading to fold the session to that one line, and tap again to open it. Older replies, once shown, are grouped the same way. A session you've heard all of starts folded, unless it's the one playing. New replies only and Unheard, oldest first then finish one session's replies, in the order they were written, before starting the next, and Down the list goes down the grouped list.
-- **Hide heard replies**: heard replies leave the list (the one playing stays), so the list is only what's still to hear. Down the list then passes them by too.
-- **Clear up** (it changes the list on all your devices):
-  - **Mark all as heard**: everything waiting counts as heard and won't play; the reply playing finishes.
-  - **Clear played replies**: removes every reply you've already heard.
-  - **Keep only the newest**: keeps the newest 50, 30, 20, 10 or 5 replies and removes the rest.
-  - **Delete all replies**: removes everything, after asking.
+Newest on top, each with its session's name and the time. A dot means not heard yet. A number says it plays by itself, and in which order. A reply you've heard has a ✓ and fades back. Each session has its own soft color. The newest 50 are in the list; older ones are behind a line at its end ("38 older replies", **Show**). Replies are kept for 7 days, then deleted from all your devices and your iCloud.
 
-**What plays next** has five answers:
+**Over the list:**
+
+- **By time** or **By session**. By session, the list has one line for each session, with how many of its replies are new, and the page shows one session at a time, with the ones before and after it as a name to click. Replies you've heard are down to two lines there; click one to see all of it.
+- **⋯** is for the whole list:
+  - **Hide heard replies**: the list is only what's still to hear. The ⋯ turns orange, and a line at the end of the list says how many are hidden, with **Show**.
+  - **Select replies**: see [Several replies at once](#several-replies-at-once).
+  - **Mark all as heard**: nothing that's waiting will play.
+  - **Remove heard replies**: removes every reply you've heard, except one being read. It says how many.
+  - **Delete all replies…**: removes everything on all your devices, after asking.
+
+Whatever you remove, a line says how many went, with **Undo** beside it for 8 seconds (⌘Z on a Mac), or 30 with VoiceOver on. Your other devices follow once that time is over.
+
+## What plays
+
+Under the list, **Plays** says what plays by itself. Click it to choose. Your choice is the same on all your devices.
 
 | Answer | What it does |
 | --- | --- |
-| **New replies only** | Plays each new reply when it arrives. Doesn't play older replies you haven't heard; tap one to play it. A reply counts as new if it arrives while the app is open, on whichever device has the audio; ones that came while you were paused wait for play. It stops being new after an hour, when you play a later reply, or when you choose New replies only again. This is the default. |
-| **Unheard, newest first** | Plays every reply you haven't heard, newest first, down to the oldest. A reply that arrives while it plays goes next. |
-| **Unheard, oldest first** | Plays every reply you haven't heard, oldest first, so a backlog plays in the order it happened. Then plays new replies as they arrive. |
-| **Down the list** | Plays the reply you tap, then the one below it, and so on, including ones you've heard. |
-| **One reply, then stop** | Plays one reply, then stops. Press play for the next. |
+| **All new replies** | Reads everything you haven't heard, newest first, then each new reply as it comes in. This is what a new install starts with. |
+| **Only the latest reply** | Reads each new reply as it comes in. If a few pile up while you're away or listening, it reads the newest and leaves the others unheard in the list. |
+| **The whole list** | Starts at the reply you pick and goes down the list, heard or not. |
+| **One reply, again and again** | Repeats the reply you're on until you pick another. |
 
-**When your iPhone or iPad has the audio, new replies play there even when you've switched to another app**, for an hour after you leave SpeakySpeak, counted again from each reply. iOS freezes an app you've left, so SpeakySpeak plays silence to stay awake, mixed in so it never stops your music or a call; it uses a little battery. It stops waiting when you come back, when you pause, when you turn **Sound** off, when the audio moves to another device, or after an hour with nothing new. A reply that starts takes the sound like any podcast, locked or not: your music pauses, and AirPods, the lock screen and Control Center pause it. The one exception is right after another app took the sound, for dictation or a call: for a minute after it gives the sound back, a reply plays over that app instead, quietly ducking its sound, so it never cuts off the dictation, and AirPods and Control Center reach it once that minute is up, you lock the phone or you open SpeakySpeak. A reply you pause with AirPods stays on the lock screen, so a squeeze plays it again.
+If you chose something else in an earlier version (**New replies only**, **Unheard, oldest first** or **One reply, then stop**), it still works and stays in the menu until you choose one of the four.
 
-The list is newest on top, whichever answer you pick.
+If you muted any sessions, the line says so, and **Unmute all sessions** is in the same menu. To mute one, right-click a reply: see [A reply's own menu](#a-replys-own-menu).
 
-What you're looking at stays where it is. New replies come in above or below it, and nothing on screen moves. The page moves by itself only to keep the words being read aloud in sight. Scroll away from them and it stays where you put it; the orange arrow, a tap on a reply or the play button takes you back. The NOW and NEXT line inside the Playlist shows what will play next with your choice. Your choice is the same on all your devices.
+**On the iPhone and iPad**, new replies are read even when you've switched to another app, for an hour after you leave SpeakySpeak, counted again from each reply. iOS freezes an app you've left, so SpeakySpeak plays silence to stay awake, which uses a little battery. It stops when you pause, turn **Sound** off or move the audio to another device.
+
+- **A reply interrupts music, podcasts and videos.** They go on afterwards if their app does that.
+- **It never interrupts a phone call.** A reply that comes in during a call waits until it's over.
+- **After you dictate**, the reply that was interrupted goes on by itself, and a new one starts a few seconds later.
+- **When your headphones come out**, it goes quiet and stays quiet, with no chime either, until you press play.
 
 ## Just reading
 
-Don't want a voice? Turn **Sound** off, in the gear menu or in the menu bar. Every reply from every session still lands in the list, to read in full, and the line at the top says **Sound off** with a **Turn on** button.
+Don't want a voice? Turn **Sound** off, in the gear menu or in the menu bar. Every reply from every session still lands in the list, to read in full, and the line at the top says **Sound is off**.
 
-With the sound off, nothing is read aloud by itself and nothing chimes: not when a reply lands, not when a call or dictation ends, not from a media key. Press play on a reply and it reads that one, then goes quiet again. Next reply moves on in silence. It's the same on all your devices, and it stays off until you turn it on.
+With the sound off, nothing is read aloud by itself and nothing chimes: not when a reply lands, not when a call or dictation ends, not from a media key. Press play on a reply and it reads that one, then goes quiet again. Next reply moves on in silence. It's the same on all your devices, and it stays off until you turn it on. Turning it on starts nothing by itself: the line at the top says how many replies are waiting, and play reads them.
 
 ## A reply's own menu
 
@@ -111,36 +122,54 @@ Touch and hold a reply, in the list or on the page (on a Mac, right-click it):
 
 - **Play**: plays it now, from the start.
 - **Play this session**: that session's replies in the order they were written, from its oldest one not heard yet, then stop. Good for catching up on one project.
-- **Mute this session** (or **Unmute this session**): a muted session's replies are kept but never play by themselves. If it's speaking, it stops.
+- **Mute this session** (or **Unmute this session**): a muted session's replies are kept but never play by themselves. If it's speaking, it stops. A mute goes by the session's name, so it holds when you start Claude again in the same folder.
 - **Mute all other sessions** (or **Unmute all other sessions**): only this session plays, until you unmute the others.
-- **Mark as heard** or **Mark as not heard**: a reply marked heard won't play by itself; one marked not heard goes back in line.
+- **Mark as heard** or **Mark as not heard**: a reply marked heard won't play by itself; one marked not heard can play again.
 - **Copy**: the reply as Claude wrote it, on your clipboard.
 - **Open in Claude**: the session in the Claude app, when it has a link.
-- **Remove**: takes the reply out of the list, on all your devices.
+- **Select** (iPhone and iPad): start [selecting several](#several-replies-at-once), with this one.
+- **Remove this reply**: takes it out of the list, on all your devices. If it was being read, the voice goes on with the next one.
+- **Remove more**: clean up around this reply. Each choice says how many replies go.
+  - **Remove heard replies from this session**: the ones you haven't heard stay, and so does one being read aloud.
+  - **Remove older replies from this session**: this reply and any newer ones stay.
+  - **Remove all replies from this session**: this one too. The session's next reply comes in as usual.
+  - **Remove all replies from other sessions**: only this session is left.
+  - **Remove everything older than this**: from every session, except one being read. This reply and the newer ones stay.
 
-With Group by session on, hold a session's heading for the same choices for the whole session.
+**Undo** shows for 8 seconds after any of these.
+
+With the list **By session**, right-click a session's line for the same choices for the whole session, with **Mark this session as heard**.
+
+## Several replies at once
+
+- **On a Mac**, or an iPad with a keyboard: click one reply, then **Shift**-click another, and everything between them is selected. **⌘**-click adds or takes out one. **⌘A** selects them all.
+- **By touch**: hold a reply and tap **Select**, or tap **⋯** over the list and then **Select replies**. Then tap each one.
+
+Right-click the selection, or click **3 selected** under the list: **Mark as heard**, **Mark as not heard**, **Copy**, mute their sessions, **Mute all other sessions**, or remove them. **Delete** removes them too, and **Undo** brings them back. **Done** or **Esc** lets go. The voice goes on meanwhile. With the list By session you select whole sessions.
 
 ## The gear menu
 
-The gear is for the app itself. What plays and how the list looks are in [the Playlist](#the-playlist).
+The gear, beside **Plays**, is for the app itself.
 
 - **Sound** (a tick when on): turn it off to use SpeakySpeak just for reading. See [Just reading](#just-reading).
-- **Text size…**: opens a small panel above the controls, the same on every device: the small **A** for smaller, the big **A** for larger, the size between them to go back to the usual size. It stays open while you try sizes; **Done**, or a tap anywhere else, closes it. On the Mac, ⌘+, ⌘− and ⌘0 do the same from the keyboard. Each device keeps its own text size.
-- **Voice**: the voice that reads, by name. Pick one and you hear a few words of it. New replies use it; ones already in the list keep the voice they were read in.
+- **Text size…**: opens a small panel above the controls, the same on every device: the small **A** for smaller, the big **A** for larger, the size between them to go back to the usual size. It stays open while you try sizes; **Done**, or a tap anywhere else, closes it. On a Mac, ⌘+, ⌘− and ⌘0 do the same.
+- **Voice**: the voice that reads, by name. Pick one and you hear a few words of it. New replies use it; ones already in the list keep the voice they were read in. Without the neural voice (an Intel Mac, say) it says **macOS voice** and there is nothing to pick; `speak-voice` [below](#plain-text-knobs) sets that one.
 - **Read replies**: when Claude is read.
   - **When Claude finishes**: nothing is read until Claude stops and waits for you.
   - **As it works, skipping short lines**: each step of a long run as it happens, quiet for short lines like "Let me check that."
   - **As it works, every line**: every line as it appears, the short ones too.
 - **Pause while you dictate** (a tick when on): on a Mac with the audio, a reply pauses while another app has the microphone on. The iPhone and iPad do this by themselves. See [When you talk](#when-you-talk).
+- **Look**: **Plain**, **Glass** or **Book page**.
+- **Highlight**: **The whole passage** being read is lit, or it lights up **Word by word**.
 - **About…**: the version and build (**Version**), **Replies on this Mac** (or iPhone, or iPad), **Audio plays from** (the device with the audio), **Report an issue** and the **Privacy policy**.
 
-What you choose on one device is the same on all of them, through your own iCloud. Two things stay with each device: text size, and **Open at login** in the Mac's menu bar menu.
+What you choose on one device is the same on all of them, through your own iCloud. These stay with each device: text size, Look, Highlight, and **Open at login** in the Mac's menu bar menu.
 
 ## The menu bar
 
-SpeakySpeak's icon is a waveform in your menu bar. Click it for a short menu: what's playing and from which device (with **Play audio here** when it's another), **Play** or **Pause**, **Next reply**, **Sound**, **Show the player**, **Open at login** (on by default, so SpeakySpeak is there after a restart), **Update to Version N…** when one is out, and **Quit SpeakySpeak**.
+SpeakySpeak's icon is a waveform in your menu bar. Click it for a short menu: what the player is doing (click that line to go to the words being read), **Play audio here** when another device has the audio, **Play** or **Pause**, **Next reply**, **New replies start by themselves** while nothing is being read, **Sound**, **Show the player**, **Open at login** (on by default, so SpeakySpeak is there after a restart), **Update to Version N…** when one is out, and **Quit SpeakySpeak**.
 
-Quit means quit: after Quit SpeakySpeak, replies stay silent and nothing reopens the app until you open it yourself (Spotlight, or your Applications folder). Closing the player's window only hides it; replies still play.
+Quit means quit: after Quit SpeakySpeak, replies stay silent and nothing reopens the app until you open it yourself (Spotlight, or the Applications folder inside your home folder). Closing the player's window only hides it; replies still play.
 
 ## Keys
 
@@ -152,15 +181,19 @@ With the player in front:
 | **← →** | Back or ahead 10 seconds. |
 | **⌘← ⌘→** | The previous or the next reply. |
 | **↑ ↓** | Move the ring to the reply above or below; it plays if the voice is going. |
-| **⌘Z** | Undo a jump: back to where you were before a click moved the voice. |
+| **⌘L** | Go to the words being read, from wherever you are. |
+| **Shift-click**, **⌘-click** | Select everything up to that reply, or one more. |
+| **⌘A**, **⌘C**, **Delete** | Select all replies; copy or remove the selected ones. |
+| **Esc** | Let go of the selected replies, or close what's open. In a narrow window, back to the list. |
+| **⌘Z** | Bring back replies you just removed, while Undo shows. Otherwise undo a jump: back to where you were before a click moved the voice. |
 | **⌘R** | Check iCloud now for replies from your other devices (it also checks by itself). On the iPhone and iPad, pull the list down. |
 
 ## When you talk
 
 Start dictating, or join a call, and SpeakySpeak gets out of the way. When another app turns the microphone on, the reply that is playing pauses and new ones wait. When the microphone goes off, it carries on from two seconds back, so you don't lose the sentence you talked over.
 
-- **The player says who it's waiting for**, for example "Waiting: MacWhisper is using the microphone", at the top of a wide window or at the foot of a narrow one.
-- **Pressing play always plays.** That reply then plays to its end, even if the microphone comes and goes.
+- **The line at the top says who it's waiting for**, for example "Waiting for the microphone" and "MacWhisper has it".
+- **Pressing play always plays**, even with the microphone on. The next time an app turns the microphone on, the reply pauses again.
 - **An app that keeps the microphone on all day** (some noise removers and recorders do) holds replies until it lets go. Press play once, or turn off **Pause while you dictate** in the gear menu.
 
 SpeakySpeak never listens. It asks macOS which apps have the microphone on, which needs no microphone permission and records nothing.
@@ -183,6 +216,7 @@ These files in `~/.claude/` change what is read and how it sounds. Create one wi
 | `speak-sound-off` | Exists = Sound is off in the app, so the waiting-on-you chime stays quiet too. The app makes and deletes it; use the Sound switch instead. |
 | `speak-off` | Exists = nothing is rendered at all. A hard off switch: replies don't reach the list either. |
 | `speak-quit` | Exists = the app was quit with Quit SpeakySpeak, so replies stay silent and nothing reopens it. Opening SpeakySpeak yourself deletes it. |
+| `speak-next` | Only there with a test version of SpeakySpeak beside the regular one: while the regular one is quit, replies go to the test version. That app makes and deletes the file itself. |
 | `speak-headless` | Exists = `claude -p` and Agent SDK runs are read aloud too (they are quiet by default). |
 | `SPEAKYSPEAK_QUIET=1` (an environment variable, not a file) | Set in a process, the hook stays quiet for that Claude Code run only. |
 
@@ -224,9 +258,11 @@ defaults write com.googlecode.iterm2 RemoveAddTabButton -bool true   # the optio
 
 **Start long runs, then walk away.** `echo substantial > ~/.claude/speak-when` and you'll hear the steps that matter without hearing "Let me check that."
 
-**Coming back to a pile of replies?** Pick **Unheard, oldest first** in the Playlist and they play oldest first, in the order they happened. Or right-click a reply and choose **Play this session** to hear one project's story from where you left it.
+**Coming back to a pile of replies?** With **All new replies** you hear the newest first. To hear one project's story in the order it happened, right-click one of its replies and choose **Play this session**.
 
-**Clear the list before you walk away.** Once you've read everything, **the Playlist ▸ Clear up ▸ Clear played replies** (or **Mark all as heard**), and every reply you hear after that is news, not backlog.
+**Need only what comes next?** Turn on **New replies start by themselves** while it's paused. The pile stays for later.
+
+**Clear the list before you walk away.** Once you've read everything, choose **⋯ ▸ Mark all as heard** (or **Remove heard replies**), and every reply you hear after that is news, not backlog.
 
 ## Changing it yourself
 
@@ -241,15 +277,16 @@ When an update arrives, your commits and uncommitted edits are carried over on t
 
 Run `scripts/doctor.sh` in the folder you installed from: it checks everything a machine can check and prints the fix for each problem. Logs: `/tmp/claude-speech/hook.log` for rendering, `~/Library/Logs/SpeakySpeak/new.log` for the app.
 
-- **Nothing is spoken.** If the waveform isn't in the menu bar, the app was quit: open it again (Spotlight, or your Applications folder). Check `~/.claude/speak-off` doesn't exist, that **Sound** is ticked in the menu bar menu, and that the player isn't paused. Then look at `hook.log`.
-- **Replies wait and nothing plays.** Press play once: after the app opens, nothing speaks until you do. If the foot says "Waiting: … is using the microphone", another app has the microphone on; press play to hear replies anyway, or turn off **Pause while you dictate** in the gear menu. See [When you talk](#when-you-talk).
+- **Nothing is spoken.** If the waveform isn't in the menu bar, the app was quit: open it again (Spotlight, or the Applications folder inside your home folder). Check `~/.claude/speak-off` doesn't exist, that **Sound** is ticked in the menu bar menu, and that the player isn't paused. Then look at `hook.log`.
+- **Replies wait and nothing plays.** Press play once: after the app opens, nothing speaks until you do. If the line at the top says "Waiting for the microphone", another app has it on; press play to hear replies anyway, or turn off **Pause while you dictate** in the gear menu. See [When you talk](#when-you-talk).
 - **The player is gone.** Click the waveform in the menu bar, then **Show the player**.
+- **You lost your place.** Press ⌘L, or click the line at the top.
 - **You clicked the wrong reply.** Press ⌘Z to go back to where you were.
 - **A reply was skipped.** Look for it in `hook.log`. Every spoken reply logs a line.
 - **An app you chat in is never read aloud.** If `hook.log` says "scripted run ... not read aloud", the app runs Claude with `claude -p`. Run `touch ~/.claude/speak-headless` to have those runs read too.
 - **It reads things you don't want.** `rm ~/.claude/speak-when` goes back to reading only when Claude finishes.
 - **The voice sounds wrong or slow.** The neural voice may have fallen back to the macOS voice. `hook.log` records which engine each reply used. Running `./setup.sh` again in the folder you installed from gets the neural voice back.
-- **Replies don't reach your iPhone or iPad.** Both need to be signed in to the same Apple ID as the Mac, with iCloud on. Press ⌘R on the Mac, or pull the list down on the iPhone or iPad, to check now.
+- **Replies don't reach your iPhone or iPad.** Both need to be signed in to the same Apple Account as the Mac, with iCloud on. Press ⌘R on the Mac, or pull the list down on the iPhone or iPad, to check now.
 - **AirPods clicks stop pausing or skipping, and you hear a short reject chime.** Another app (a dictation app, for example) is using the AirPods microphone. While it is, macOS turns a stem click into a mic mute, so the click never reaches SpeakySpeak. Fix: System Settings ▸ Sound, and under Input pick the Mac's own microphone instead of the AirPods.
 - **You want it gone.** `./uninstall.sh` in that folder shows what it would remove; `./uninstall.sh --yes` removes it and leaves your other hooks alone.
 

@@ -1,6 +1,30 @@
 # Changelog
 
-What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, the menu-bar icon shows an ↑ and one button in Settings ▸ About & support installs it.
+What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, its menu in the menu bar says **Update to Version N…**.
+
+## 9 (build 895, 2026-12-29)
+
+**The player is new.** It has the same feed and the same voice, with fewer buttons and menus. Your replies, what you've heard and your settings are all still there. A Mac and an iPhone on different versions keep working together, so update each when it suits you.
+
+**You can see what it's doing.** The line at the top says it in words: Reading and the session's name, Waiting for a new reply, Paused. The play button is filled orange while it reads, an orange ring while it waits for the next reply, and gray when it stays quiet until you press play.
+
+**A new reply says so.** The line at the top lights up with the session's name, there's a soft chime, and a white button counts the new ones and takes you to them.
+
+**New replies start by themselves.** Turn this switch on while it's paused, and it stays quiet until the next new reply comes in. The older ones wait for later.
+
+**What plays has four answers:** All new replies, Only the latest reply, The whole list, and One reply, again and again. If you'd chosen something else before, it stays until you change it.
+
+**By time or by session, in one click.** By session, the page shows one session at a time, and replies you've heard are down to two lines.
+
+**Select several replies.** Shift-click or ⌘-click on a Mac, or hold one and tap Select on an iPhone or iPad. Then remove, copy or mute them, or mark them as heard. A mute now goes by the session's name, so it holds when you start Claude again in the same folder.
+
+**Never lose your place.** Press ⌘L, or click the line at the top, to go to the words being read.
+
+**Better manners on the iPhone and iPad.** A reply waits for a phone call to end. After you dictate, the reply it interrupted goes on by itself. When your headphones come out, it stays quiet until you press play.
+
+**Pick a look.** Plain, Glass or Book page, in the gear menu. The words can light up one by one as they're read.
+
+**Every reply, once.** If you sent your next message just as Claude finished, that reply could be read late, together with the one after it. Now it's read right away. A reply could also be read twice now and then. That's fixed too.
 
 ## 8 (build 871, 2026-12-19)
 

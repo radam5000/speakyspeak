@@ -16,8 +16,8 @@
 # so the engine resolves to `say`), and PATH stubs replace say/open/afplay so
 # nothing renders, launches, or plays.
 #
-# Runtime note: the negative tests (1 and 3a) each wait out the hook's full
-# 30-second poll window — silence IS the pass condition. ~70s total.
+# Runtime note: the negative tests (1, 3a, 24d) each wait out all 60 of the hook's
+# looks — silence IS the pass condition — but ten times as fast. About a minute in all.
 set -u
 cd "$(dirname "$0")/.."
 # The run that launches these tests may itself be a scripted Claude Code run
@@ -54,6 +54,11 @@ EOF
 printf '#!/bin/bash\nexit 0\n' > "$STUB/lsappinfo"
 chmod +x "$STUB/say" "$STUB/open" "$STUB/afplay" "$STUB/lsappinfo"
 
+# The three tests that wait for silence sat through 60 looks half a second apart, two minutes of the
+# run on a busy Mac. SOON=1 run_hook ... makes the same 60 looks ten times as fast (2026-12-25).
+SOONBIN="$TDIR/soon"; mkdir -p "$SOONBIN"
+printf '#!/bin/bash\n[ "$1" = 0.5 ] && exec /bin/sleep 0.05; exec /bin/sleep "$@"\n' > "$SOONBIN/sleep"; chmod +x "$SOONBIN/sleep"
+
 SID_FULL="fixturesession0001"
 SID=$(printf '%s' "$SID_FULL" | cut -c1-8)   # fixtures
 PASS=0; FAIL=0
@@ -62,7 +67,7 @@ bad()  { FAIL=$((FAIL+1)); echo "  FAIL - $1"; }
 
 run_hook() {  # $1 = transcript, $2 = speech root
   printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s"}' "$1" "$SID_FULL" "$PROJ" \
-    | env HOME="$THOME" PATH="$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$2" bash "$HOOK"
+    | env HOME="$THOME" PATH="${SOON:+$SOONBIN:}$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$2" bash "$HOOK"
 }
 
 run_post() {  # $1 = transcript, $2 = speech root, $3 = speak-when mode
@@ -96,7 +101,7 @@ R1="$TDIR/root1"; T1="$TDIR/t1.jsonl"
 { e_user u1 "do the thing"
   e_tooluse a1 "Quick check on X before answering."
 } > "$T1"
-run_hook "$T1" "$R1"
+SOON=1 run_hook "$T1" "$R1"
 if ls "$R1/queue/"*.m4a >/dev/null 2>&1; then bad "queue has audio; the preamble was spoken"
 else ok "no audio queued"; fi
 grep -q "no fresh text after polling" "$R1/hook.log" 2>/dev/null \
@@ -133,7 +138,7 @@ else bad "no queue manifest produced"; fi
 echo "test 3a: a turn whose final uuid is already in .seen is not re-spoken"
 R3="$TDIR/root3"; mkdir -p "$R3"
 printf 'a3' > "$R3/.seen-$SID"
-run_hook "$T2" "$R3"
+SOON=1 run_hook "$T2" "$R3"
 if ls "$R3/queue/"*.m4a >/dev/null 2>&1; then bad "re-spoke an already-seen turn"
 else ok "stayed silent"; fi
 
@@ -301,6 +306,19 @@ for j in "$R11/queue/"*.json; do
 done
 [ "$DUP11" = 0 ] && ok "Stop spoke only the remainder (fresh .seen re-read)" \
   || bad "Stop re-spoke the mid-run text — stale .seen snapshot"
+
+# --- test 11b: two Stops for one reply ---------------------------------------
+# Both used to read .seen before either had written it: the reply was read twice (2026-12-25).
+echo "test 11b: two Stops at once for the same reply read it once"
+for lam in "" "The only answer."; do
+  R11b="$TDIR/root11b-${lam:+lam}"; T11b="$TDIR/t11b.jsonl"
+  { e_user u1 "do the thing"; e_text a1 "The only answer."; } > "$T11b"
+  for k in 1 2 3; do
+    jq -n --arg t "$T11b" --arg s "$SID_FULL" --arg c "$PROJ" --arg m "$lam" '{transcript_path:$t,session_id:$s,cwd:$c,hook_event_name:"Stop"} + (if $m == "" then {} else {last_assistant_message:$m} end)' \
+      | env HOME="$THOME" PATH="$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$R11b" bash "$HOOK" & done; wait
+  N11b=$(ls "$R11b/queue/"*.json 2>/dev/null | wc -l | tr -d " ")
+  [ "$N11b" = 1 ] && ok "queued once ($([ -n "$lam" ] && echo with || echo without) the reply's text handed over)" || bad "queued $N11b times"
+done
 
 # --- test 12: a failed render does not permanently consume the reply --------
 echo "test 12: after a say failure, the next Stop can still speak the reply"
@@ -549,6 +567,34 @@ printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s","hook_event_name":"
 grep -q '^open ' "$SPY/calls" 2>/dev/null && ok "without the marker the app is opened again" || bad "no open call without the marker"
 ls "$R23b/queue/"*.json >/dev/null 2>&1 && ok "without the marker the reply queues" || bad "nothing queued without the marker"
 
+# SpeakySpeak Next takes replies by itself (28 Dec): ~/.claude/speak-next names it and says where
+# it is. Then a reply is made with the older app quit or gone, Next is the one opened, and the
+# older app stays closed; without that file, or with Next off the Mac, all is as above.
+echo "test 23b: with SpeakySpeak Next on the job, the older app isn't needed"
+NXT="$TDIR/Apps/SpeakySpeak Next.app"; OLD="$THOME/Applications/SpeakySpeak.app"; mkdir -p "$NXT" "$OLD"
+stop_next() { # speech root: a Stop, and what was opened
+  rm -f "$SPY/calls"
+  printf '{"transcript_path":"%s","session_id":"%s","cwd":"%s","hook_event_name":"Stop"}' "$T2" "$SID_FULL" "$PROJ" \
+    | env HOME="$THOME" PATH="$SPY:$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$1" bash "$HOOK"
+  grep -h '^open ' "$SPY/calls" 2>/dev/null | tr '\n' ' '
+}
+queued() { ls "$1/queue/"*.json >/dev/null 2>&1; }
+printf 'com.adamraabe.SpeakySpeak.trial.mac\n%s\n' "$NXT" > "$THOME/.claude/speak-next"
+touch "$THOME/.claude/speak-quit"
+C=$(stop_next "$TDIR/r23c"); [ "$C" = "open -g -a $NXT " ] && queued "$TDIR/r23c" && ok "older app quit: the reply is made and Next alone is opened" || bad "older app quit: opened '$C'"
+rm -f "$THOME/.claude/speak-quit"
+C=$(stop_next "$TDIR/r23d"); [ "$C" = "open -g -a $OLD " ] && queued "$TDIR/r23d" && ok "both there: the older app is opened, as before" || bad "both there: opened '$C'"
+rm -rf "$OLD"
+C=$(stop_next "$TDIR/r23e"); [ "$C" = "open -g -a $NXT " ] && queued "$TDIR/r23e" && ok "older app gone from the Mac: Next is opened" || bad "older app gone: opened '$C'"
+printf '#!/bin/bash\n[[ "$*" = *trial.mac ]] && echo ASN:0x0-0x1:\nexit 0\n' > "$SPY/lsappinfo"; chmod +x "$SPY/lsappinfo"
+C=$(stop_next "$TDIR/r23f"); [ -z "$C" ] && queued "$TDIR/r23f" && ok "Next runs already: it is left alone" || bad "Next runs already, and still opened '$C'"
+rm -f "$SPY/lsappinfo"; touch "$THOME/.claude/speak-quit"; mv "$NXT" "$TDIR/away.app"
+C=$(stop_next "$TDIR/r23g"); [ -z "$C" ] && ! queued "$TDIR/r23g" && ok "Next taken off the Mac and the older app quit: quiet" || bad "both away: opened '$C'"
+mv "$TDIR/away.app" "$NXT"; rm -f "$THOME/.claude/speak-next"
+C=$(stop_next "$TDIR/r23h"); [ -z "$C" ] && ! queued "$TDIR/r23h" && ok "both quit: quiet" || bad "both quit: opened '$C'"
+rm -f "$THOME/.claude/speak-quit"
+[ -e "$SPY/calls" ] && grep -q afplay "$SPY/calls" && bad "the hook played one itself" || ok "and the hook plays nothing itself"
+
 # --- test 24: last_assistant_message (Stop hook field, 2026-11-21) ----------
 # Claude Code hands Stop the final reply's text. The gate then accepts only the
 # entry carrying that text, stays silent when it is the .seen one (Stop also
@@ -557,7 +603,7 @@ ls "$R23b/queue/"*.json >/dev/null 2>&1 && ok "without the marker the reply queu
 run_lam() {  # $1 = transcript, $2 = speech root, $3 = last_assistant_message
   jq -n --arg t "$1" --arg s "$SID_FULL" --arg c "$PROJ" --arg m "$3" \
     '{transcript_path: $t, session_id: $s, cwd: $c, hook_event_name: "Stop", last_assistant_message: $m}' \
-    | env HOME="$THOME" PATH="$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$2" bash "$HOOK"
+    | env HOME="$THOME" PATH="${SOON:+$SOONBIN:}$STUB:$PATH" SPEAKYSPEAK_SPEECH_ROOT="$2" bash "$HOOK"
 }
 echo "test 24a: with the field, an already-flushed turn still gathers every entry"
 R24a="$TDIR/root24a"; run_lam "$T2" "$R24a" "Second part."
@@ -581,7 +627,7 @@ ls "$R24c/queue/"*.json >/dev/null 2>&1 && bad "re-spoke the seen reply" || ok "
 echo "test 24d: with the field, a transcript that never shows the reply speaks the field alone"
 R24d="$TDIR/root24d"; T24d="$TDIR/t24d.jsonl"
 { e_user u1 "do the thing"; e_tooluse a1 "Quick check on X before answering."; } > "$T24d"
-run_lam "$T24d" "$R24d" "The final answer is ready."
+SOON=1 run_lam "$T24d" "$R24d" "The final answer is ready."
 [ "$(qtext "$R24d")" = "The final answer is ready." ] && ok "spoke the field, not the preamble" || bad "text is '$(qtext "$R24d")'"
 grep -q "speaking last_assistant_message" "$R24d/hook.log" 2>/dev/null && ok "logged the fallback" || bad "no fallback line in hook.log"
 
@@ -593,6 +639,44 @@ run_lam "$T24e" "$R24e" "Done."
 wait
 [ "$(qtext "$R24e")" = "Done." ] && ok "spoke the second Done." || bad "text is '$(qtext "$R24e")'"
 [ "$(cat "$R24e/.seen-$SID" 2>/dev/null)" = a2 ] && ok ".seen marks the new entry" || bad ".seen is '$(cat "$R24e/.seen-$SID" 2>/dev/null)'"
+
+# --- tests 24f to 24i: a reply with something newer already below it ---------
+# The next message is sent just as Claude finishes, and that turn writes an entry before the hook
+# looks. The reply was then never the last entry, and it was dropped for good (22 Dec).
+e_old() { printf '{"type":"assistant","uuid":"%s","timestamp":"%s","message":{"content":[{"type":"text","text":"%s"}]}}\n' "$1" "$(/bin/date -u -v-1H +%Y-%m-%dT%H:%M:%S.000Z)" "$2"; }
+echo "test 24f: a reply the next turn has already written below is still read, whole and at once"
+R24f="$TDIR/root24f"; T24f="$TDIR/t24f.jsonl"; mkdir -p "$R24f"; printf 'a0' > "$R24f/.seen-$SID"
+passed() { e_text a0 "Before."; e_user u1 "do the thing"; e_text a1 "First part."; e_tooluse a2 ""; e_toolresult r1
+           e_text a3 "The reply."; e_user u2 "next"; e_tooluse a4 "On it."; }
+passed > "$T24f"; run_lam "$T24f" "$R24f" "The reply."
+[ "$(qtext "$R24f")" = $'First part.\n\nThe reply.' ] && ok "both parts of the turn, nothing of the next" || bad "text is '$(qtext "$R24f")'"
+[ "$(cat "$R24f/.seen-$SID")" = a3 ] && ok ".seen marks it" || bad ".seen is '$(cat "$R24f/.seen-$SID")'"
+grep -q "further up (a3)" "$R24f/hook.log" && ok "logged as found further up" || bad "hook.log: $(cat "$R24f/hook.log")"
+
+echo "test 24g: a next turn already read aloud is not marked unread, nor read again"
+# this sleep stands in for the next turn's own hook: at the first wait it has spoken a5
+R24g="$TDIR/root24g"; T24g="$TDIR/t24g.jsonl"; mkdir -p "$R24g" "$TDIR/slp"; printf 'a0' > "$R24g/.seen-$SID"
+printf '#!/bin/bash\nprintf a5 > "%s"\nexec /bin/sleep "$@"\n' "$R24g/.seen-$SID" > "$TDIR/slp/sleep"; chmod +x "$TDIR/slp/sleep"
+{ passed; e_toolresult r2; e_text a5 "Next one."; } > "$T24g"
+( PATH="$TDIR/slp:$PATH"; run_lam "$T24g" "$R24g" "The reply." )
+[ "$(qtext "$R24g")" = $'First part.\n\nThe reply.' ] && ok "the reply is read" || bad "text is '$(qtext "$R24g")'"
+[ "$(cat "$R24g/.seen-$SID")" = a5 ] && ok ".seen stays on the later one" || bad ".seen is '$(cat "$R24g/.seen-$SID")'"
+
+echo "test 24h: the same words further up are never taken for a reply that has not landed"
+# an hour-old "Done." nobody read, and a "Done." said before a tool call in this very turn
+R24h="$TDIR/root24h"; T24h="$TDIR/t24h.jsonl"
+{ e_user u1 "one"; e_old a1 "Done."; e_user u2 "two"; e_text a2 "Done."; e_tooluse a3 ""; e_toolresult r1
+  e_text a4 "Now the rest."; e_tooluse a5 ""; e_toolresult r2; } > "$T24h"
+( sleep 4; e_text a6 "Done." >> "$T24h" ) &
+run_lam "$T24h" "$R24h" "Done."
+wait
+[ "$(qtext "$R24h")" = $'Done.\n\nNow the rest.\n\nDone.' ] && ok "waited for the real one and read the whole turn" || bad "text is '$(qtext "$R24h")'"
+
+echo "test 24i: a message typed between the gate and the gather does not cut the reply short"
+R24i="$TDIR/root24i"; T24i="$TDIR/t24i.jsonl"
+{ e_user u1 "do the thing"; e_text a1 "First part."; e_tooluse a2 ""; e_toolresult r1; e_text a3 "The reply."; e_user u2 "next"; } > "$T24i"
+run_lam "$T24i" "$R24i" "The reply."
+[ "$(qtext "$R24i")" = $'First part.\n\nThe reply.' ] && ok "both parts are read" || bad "text is '$(qtext "$R24i")'"
 
 # --- test 25: the link is this session's own (12/19) ------------------------
 # A side session that reads the git log has the main session's link in its

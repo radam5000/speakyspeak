@@ -41,7 +41,15 @@ NEWID=com.adamraabe.SpeakySpeak.next.mac
 # and the app deletes it when it is opened again. Without this check the
 # `open -g -a` further down relaunched the app on the very next reply, so Quit
 # never stuck. Exit before rendering: no reopen, no queue, no afplay fallback.
-[ -f "$HOME/.claude/speak-quit" ] && exit 0
+# SpeakySpeak Next works without this app since 28 Dec (Adam: "make speaky work w/o older app").
+# While it is there to take in replies, ~/.claude/speak-next names it: its bundle id, then where it
+# is. Next's own Quit removes that file. So a reply is made as long as either app is there for it,
+# and an app that was quit stays closed. Read without starting a program: this runs at every tool call.
+NEXT=""; NEXTAPP=""
+[ -f "$HOME/.claude/speak-next" ] && { read -r NEXT; read -r NEXTAPP; } < "$HOME/.claude/speak-next"
+[ -n "$NEXTAPP" ] && [ -d "$NEXTAPP" ] || NEXT=""
+QUIT=""; [ -f "$HOME/.claude/speak-quit" ] && QUIT=1
+[ -n "$QUIT" ] && [ -z "$NEXT" ] && exit 0
 # Per-process silence for headless runs: launchd/cron jobs that run `claude -p`
 # export SPEAKYSPEAK_QUIET=1 so their working narration never reaches the deck
 # (Adam, 2026-09-12: the 5:00 sweep and the 7:30/7:45/8:00 loops were all
@@ -247,7 +255,7 @@ fi
 { [ -z "$title" ] || [ "$title" = "null" ]; } && title="$proj"
 
 mkdir -p "$QUEUE"
-find "$SPEECH_ROOT" \( -name '*.m4a' -o -name '*.json' -o -name '*.end' -o -name '*.done' -o -name '.seen-*' -o -name '.claim-*' \) -mtime +2 -delete 2>/dev/null
+find "$SPEECH_ROOT" \( -name '*.m4a' -o -name '*.json' -o -name '*.end' -o -name '*.done' -o -name '.seen-*' -o -name '.took-*' -o -name '.claim-*' \) -mtime +2 -delete 2>/dev/null
 
 # Returns "<uuid>\t<timestamp>\t<text>" — but ONLY when the last assistant
 # entry in the file is a text entry. Mid-turn preambles ("Quick check on X
@@ -298,9 +306,11 @@ extract() {
 #
 # Thinking blocks are excluded, and each entry's own text blocks join with "\n"
 # exactly as extract() does, so the tail of this always equals extract()'s body
-# (the check below relies on it).
+# (the check below relies on it). It starts at the entry the gate settled on: anything
+# below that belongs to the next turn. A message sent right after the reply landed
+# used to be taken as the boundary, and only the reply's last part was read (22 Dec).
 gather_turn() {
-  jq -rs --arg seen "$last_seen" '
+  jq -rs --arg seen "$last_seen" --arg upto "$uuid" '
     def realuser: .type == "user"
       and ((.isMeta // false) | not)
       and ((.origin.kind // "human") != "task-notification")
@@ -308,6 +318,8 @@ gather_turn() {
            or ([.message.content[]? | select(.type == "tool_result")] | length) == 0);
     [.[] | select(((.isSidechain // false) | not)
                   and (.type == "user" or .type == "assistant"))]
+    | (map(.uuid == $upto) | rindex(true)) as $e
+    | (if $e == null then . else .[0:$e+1] end)
     | reverse
     | (map(realuser) | index(true)) as $u
     | (if $seen == "" then null else (map(.uuid == $seen) | index(true)) end) as $s
@@ -384,6 +396,14 @@ gather_midturn() {
 # Stale backlog can never qualify; if nothing fresh lands in 30s, stay silent.
 SEEN="$SPEECH_ROOT/.seen-$sid"
 last_seen=$(cat "$SEEN" 2>/dev/null || echo "")
+# One Stop per reply (2026-12-25). Two Stops for the same reply in the same second (the hook wired
+# twice, or Claude Code calling it twice) both read .seen before either wrote it, and the reply was
+# read twice: every time in a test, once for real on 12/22. mkdir lets only the first through; it is
+# given back where .seen is, when the voice could not be made.
+took=""
+take() { mkdir "$SPEECH_ROOT/.took-$sid-$1" 2>/dev/null && { took="$SPEECH_ROOT/.took-$sid-$1"; return 0; }
+  echo "--- $(date) $sid another Stop has this reply already ($1), silent" >> "$LOG"; return 1; }
+give_back() { [ -z "$took" ] || rmdir "$took" 2>/dev/null; return 0; }
 # Mid-turn (PostToolUse). Sets $text and falls through to the render pipeline,
 # or exits. The Stop gate below is deliberately not consulted: at PostToolUse
 # time the newest entry is a tool_use, so extract() would return "" every time.
@@ -446,10 +466,42 @@ lam_matches() {  # $1 = entry body: is it the final reply (all of it, or its tai
   [ -n "$b" ] && case $lam_n in *"$b") return 0 ;; esac
   return 1
 }
-start_out=$(extract)
+# The reply when something newer already stands below it: the next message was sent just as Claude
+# finished, and that turn wrote an entry before this hook looked. extract() then never shows the
+# reply, and until 27 Dec the hook waited 30 s, took it for an old one and stayed silent. In a long
+# session one look takes seconds, so a message sent 3 to 11 s after the reply was enough (twice on
+# 26 Dec: the reply was only read with the next one, once 17 minutes late).
+# This does not widen the gate. It takes only an entry
+#   - whose WHOLE text is last_assistant_message, with no tool call in it (a tail is not enough),
+#   - whose turn is over: a typed message or Claude Code's own end-of-turn mark stands below it, so
+#     a preamble with the same words is never taken for a reply that has not landed yet,
+#   - after the last one spoken, and written no longer than two minutes before this Stop (the same
+#     bound as further down), so an old "Done." is never taken for the new one.
+# "<uuid>\t<true: .seen is already past it, leave it>\t<text>"
+stop_at=$(date +%s)
+passed_reply() {
+  jq -rs --arg l "$lam_n" --arg seen "$last_seen" --arg now "$(cat "$SEEN" 2>/dev/null)" --argjson since $((stop_at - 120)) '
+    def norm: gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+    def has($k): (.message.content | type) == "array" and ([.message.content[] | select(.type == $k)] | length) > 0;
+    def txt: [.message.content[] | select(.type == "text") | .text] | join("\n");
+    def over: (.type == "system" and (.subtype == "turn_duration" or .subtype == "stop_hook_summary"))
+      or (.type == "user" and ((.isMeta // false) | not) and ((.origin.kind // "human") != "task-notification")
+          and (has("tool_result") | not));
+    [.[] | select((.isSidechain // false) | not)] | to_entries
+    | def at(f): (map(select(.value | f) | .key) | last) // -1;
+      at(.uuid == $seen) as $s | at(.uuid == $now) as $n | at(over) as $o
+    | map(select(.key > $s and .key < $o and .key != $n and .value.type == "assistant")
+          | select((.value | has("text") and (has("tool_use") | not)) and (.value | txt | norm) == $l)
+          | select((.value.timestamp // "" | sub("\\.[0-9]+Z$"; "Z") | (try fromdateiso8601 catch 0)) >= $since))
+    | last
+    | if . == null then "" else (.value.uuid // "x") + "\t\($n > .key)\t" + (.value | txt) end
+  ' "$t" 2>/dev/null
+}
+# where the transcript stood when Stop fired; the field makes it unnecessary (one whole read less)
+start_out=""; [ -n "$lam" ] || start_out=$(extract)
 start_uuid=${start_out%%$'\t'*}
 text=""
-for _ in $(seq 1 60); do
+for n in $(seq 1 60); do
   out=$(extract)
   uuid=${out%%$'\t'*}
   rest=${out#*$'\t'}
@@ -466,13 +518,27 @@ for _ in $(seq 1 60); do
         echo "--- $(date) $sid last_assistant_message is the reply already spoken ($uuid), silent" >> "$LOG"
         exit 0
       fi
+      take "$uuid" || exit 0
       last_seen=$(cat "$SEEN" 2>/dev/null || echo "")   # same re-read as below
       text=$body
       printf '%s' "$uuid" > "$SEEN"
       echo "$(date) $sid gate: matched last_assistant_message ($uuid)" >> "$LOG"
       break
     fi
-    sleep 0.5; continue   # the last entry is not the reply yet: keep waiting
+  fi
+  if [ -n "$lam" ]; then
+    # the last entry is not the reply (yet): from the second look on, see whether it stands further
+    # up, then keep waiting
+    if [ $((n % 4)) = 2 ] && out=$(passed_reply) && [ -n "$out" ]; then
+      uuid=${out%%$'\t'*}; rest=${out#*$'\t'}
+      take "$uuid" || exit 0
+      text=${rest#*$'\t'}
+      # .seen as it is now, for the same reason as above, unless it already points to a later turn
+      [ "${rest%%$'\t'*}" = true ] || { last_seen=$(cat "$SEEN" 2>/dev/null || echo ""); printf '%s' "$uuid" > "$SEEN"; }
+      echo "$(date) $sid gate: matched last_assistant_message further up ($uuid), a newer entry is below it" >> "$LOG"
+      break
+    fi
+    sleep 0.5; continue
   fi
   if [ -n "$body" ] && [ "$body" != "null" ] && [ "$uuid" != "$last_seen" ]; then
     ok=0
@@ -494,6 +560,7 @@ for _ in $(seq 1 60); do
       # window — gathering against the stale snapshot re-spoke it (2026-08-25
       # audit, reproduced). Must happen BEFORE the overwrite on the next line,
       # or the boundary would become this entry's own uuid and gather nothing.
+      take "$uuid" || exit 0
       last_seen=$(cat "$SEEN" 2>/dev/null || echo "")
       text=$body
       printf '%s' "$uuid" > "$SEEN"
@@ -667,8 +734,16 @@ app_ok=1
 # old bundle id last (a user's own moved copy of the classic app).
 # Already running: leave it alone. `open` tells a running app to show its window
 # again, so a closed player came back with every reply (F-0012).
-lsappinfo find "bundleID=$NEWID" 2>/dev/null | grep -q ASN ||
+runs() { lsappinfo find "bundleID=$1" 2>/dev/null | grep -q ASN; }
+if [ -n "$NEXT" ] && { [ -n "$QUIT" ] || { [ ! -d "$APP" ] && ! runs "$NEWID"; }; }; then
+  # this app was quit, or isn't on this Mac: Next takes the reply
+  runs "$NEXT" || open -g -a "$NEXTAPP" 2>>"$LOG" || {
+    [ -n "$QUIT" ] && { echo "$(date) $sid SpeakySpeak Next could not be opened, and the other app was quit: not read" >> "$LOG"; exit 0; }
+    app_ok=0; }
+else
+runs "$NEWID" ||
 open -g -a "$APP" 2>/dev/null || open -g -b "$NEWID" 2>/dev/null || open -g -b com.adamraabe.SpeakySpeak 2>>"$LOG" || app_ok=0
+fi
 
 # audio first, manifest second, both via atomic rename — the deck only acts
 # on .json files whose .m4a already exists
@@ -760,7 +835,7 @@ if [ "$rendered" != 1 ]; then
     # consume the reply — the stated .seen design is "advances when text is
     # actually spoken". The success path still writes .seen at gate time,
     # which is what keeps concurrent gathers from double-speaking.
-    [ -n "$uuid" ] && [ "$(cat "$SEEN" 2>/dev/null)" = "$uuid" ] && printf '%s' "$last_seen" > "$SEEN"
+    [ -n "$uuid" ] && [ "$(cat "$SEEN" 2>/dev/null)" = "$uuid" ] && { printf '%s' "$last_seen" > "$SEEN"; give_back; }
     exit 0
   fi
 fi
@@ -811,7 +886,7 @@ else
   # its id slot until the 2-day sweep; roll .seen back (only if still ours)
   # so the reply is not permanently consumed by a failed write
   rm -f "$QUEUE/.tmp-$id.json" "$QUEUE/$id.m4a" "$QUEUE/.tmp-$id.words.json"
-  [ -n "$uuid" ] && [ "$(cat "$SEEN" 2>/dev/null)" = "$uuid" ] && printf '%s' "$last_seen" > "$SEEN"
+  [ -n "$uuid" ] && [ "$(cat "$SEEN" 2>/dev/null)" = "$uuid" ] && { printf '%s' "$last_seen" > "$SEEN"; give_back; }
   echo "--- $(date) $sid manifest write failed" >> "$LOG"
   exit 0
 fi

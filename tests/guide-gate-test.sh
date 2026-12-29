@@ -10,7 +10,7 @@ FAIL=0
 fresh() {
   rm -rf "$T/r"; mkdir -p "$T/r/tests" "$T/r/hooks" "$T/r/rebuild/Sources/Screen" "$T/r/rebuild/Mac/App"
   cp GUIDE.md "$T/r/"; cp tests/guide-coverage.py "$T/r/tests/"
-  cp rebuild/Sources/Screen/{Views,Menus,Model,SharedSettings}.swift "$T/r/rebuild/Sources/Screen/"
+  cp rebuild/Sources/Screen/{Choose,Pick,Skin,Commands,Menus,Model,ModelList,SharedSettings}.swift "$T/r/rebuild/Sources/Screen/"
   cp rebuild/Mac/App/MacApp.swift "$T/r/rebuild/Mac/App/"
   cp hooks/speak-reply.sh hooks/session-end.sh hooks/tts-daemon.py "$T/r/hooks/" 2>/dev/null
 }
@@ -41,8 +41,11 @@ expect "a new gear toggle with no guide entry" "Brand new switch"
 fresh; plant 's = s.replace("Button(\"Report an issue\")", "Button(\"Mystery row\")", 1)' rebuild/Sources/Screen/Menus.swift
 expect "a new About row label with no guide entry" "Mystery row"
 
-fresh; plant 's = s.replace("SwitchLine(\"Hide heard replies\"", "SwitchLine(\"Odd new line\"", 1)' rebuild/Sources/Screen/Menus.swift
-expect "a new Playlist line with no guide entry" "Odd new line"
+fresh; plant 's = s.replace("Toggle(\"Hide heard replies\"", "Toggle(\"Odd new line\"", 1)' rebuild/Sources/Screen/Choose.swift
+expect "a new line in the list's menu with no guide entry" "Odd new line"
+
+fresh; plant 's = s.replace("\"Book page\"", "\"Velvet\"", 1)' rebuild/Sources/Screen/Skin.swift
+expect "a new look with no guide entry" "Velvet"
 
 fresh; plant 's = s.replace("#!/bin/bash", "#!/bin/bash\n# reads ~/.claude/speak-brandnew", 1)' hooks/speak-reply.sh
 expect "a new knob in the hook with no guide entry" "speak-brandnew"
@@ -53,8 +56,8 @@ expect "a knob dropped from the guide" "speak-prompt-chime"
 fresh; plant 's = s.replace("speak-voice-kokoro", "kokoro-voice")' GUIDE.md
 expect "speak-voice does not count as speak-voice-kokoro" "speak-voice-kokoro"
 
-fresh; plant 's = s.replace("(.one, \"One reply, then stop\"", "(.one, \"Brand new answer\"", 1)' rebuild/Sources/Screen/Views.swift
-expect "a new Playlist answer with no guide entry" "Brand new answer"
+fresh; plant 's = s.replace("\"The whole list\", \"Starts", "\"Brand new answer\", \"Starts", 1)' rebuild/Sources/Screen/Choose.swift
+expect "a new answer under Plays with no guide entry" "Brand new answer"
 
 fresh; plant 's = s.replace("Button(\"Next reply\")", "Button(\"Menu bar extra\")", 1)' rebuild/Mac/App/MacApp.swift
 expect "a new menu bar item with no guide entry" "Menu bar extra"

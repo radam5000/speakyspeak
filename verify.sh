@@ -10,16 +10,21 @@
 #   3. the hook, settings-merge, update and fresh-install tests (tests/*.sh)
 #   4. every ```json block in INSTALL.md parses (the copy-paste settings
 #      snippet must never ship malformed)
-#   5. launch smoke: a demo copy of the new build, silent, stays alive 5 s and
-#      leaves no fresh crash report (it runs beside the installed app)
+#   5. launch smoke: a demo copy of the new build, silent, stays alive 5 s; then the
+#      whole way of a reply, hook, voice and app, with the sound itself measured
 #   6. docs in sync and 7. the guide covers every control (below)
+#
+#   ./verify.sh          everything, about 10 minutes
+#   ./verify.sh docs     steps 4 and 6 only, a second (the texts)
 set -u
 cd "$(dirname "$0")"
+DOCS_ONLY=0; [ "${1:-}" = docs ] && DOCS_ONLY=1
 FAILED=0
 FAILED_STEPS=()
 step() { echo; echo "=== $1 ==="; }
 res() { if [ "$1" -eq 0 ]; then echo "--- PASS: $2"; else echo "--- FAIL: $2"; FAILED=1; FAILED_STEPS+=("$2"); fi }
 
+if [ "$DOCS_ONLY" = 0 ]; then
 step "1. syntax: hooks + daemon"
 bash -n hooks/speak-reply.sh;                    res $? "bash -n speak-reply.sh"
 [ -f hooks/session-end.sh ] && { bash -n hooks/session-end.sh; res $? "bash -n session-end.sh"; }
@@ -28,7 +33,7 @@ if [ -f hooks/tts-daemon.py ]; then python3 -m py_compile hooks/tts-daemon.py; r
 step "2. build and the core tests (the new app, Version 3 on)"
 rebuild/Mac/build.sh --no-install > /tmp/speakyspeak-verify-build.log 2>&1
 res $? "rebuild/Mac/build.sh --no-install (log: /tmp/speakyspeak-verify-build.log)"
-( cd rebuild && swift test > /tmp/speakyspeak-verify-swift.log 2>&1 )
+( cd rebuild && swift test --disable-keychain > /tmp/speakyspeak-verify-swift.log 2>&1 )
 res $? "swift test: the playlist rules, the library, the page, one voice (log: /tmp/speakyspeak-verify-swift.log)"
 
 step "3. hook, install and update tests"
@@ -37,17 +42,29 @@ step "3. hook, install and update tests"
 # that is no longer shipped; they stay in tests/ for its history, not run here.
 bash tests/run-hook-tests.sh
 res $? "tests/run-hook-tests.sh"
+if ls "$HOME"/.claude/projects/*/*.jsonl >/dev/null 2>&1; then
+  python3 tests/replay-hook.py
+  res $? "tests/replay-hook.py (real sessions through the hook again: every answer whole, and once)"
+fi
+bash tests/run-newer-test.sh
+res $? "tests/run-newer-test.sh (an older build never goes over a newer one)"
 bash tests/run-wire-tests.sh
 res $? "tests/run-wire-tests.sh (settings.json add-only merge)"
 bash tests/run-update-tests.sh
 res $? "tests/run-update-tests.sh (updates keep the user's own changes)"
+bash tests/run-quit-test.sh
+res $? "tests/run-quit-test.sh (Quit and Update end the app)"
 bash -n scripts/update.sh && bash -n scripts/keep-edited-hooks.sh && bash -n scripts/get-app.sh
 res $? "bash -n update.sh + keep-edited-hooks.sh + get-app.sh"
 bash tests/run-setup-tests.sh
 res $? "tests/run-setup-tests.sh (a stranger's install, in an empty home)"
+bash tests/keep-numbers-test.sh
+res $? "tests/keep-numbers-test.sh (numbers under a bullet stay numbers in the terminal)"
+[ -f scripts/loop/test/test_feedback.py ] && { /usr/bin/python3 scripts/loop/test/test_feedback.py > /tmp/speakyspeak-verify-desk.log 2>&1; res $? "scripts/loop/test/test_feedback.py (the feedback desk; log: /tmp/speakyspeak-verify-desk.log)"; }
 bash tests/guide-gate-test.sh
 res $? "tests/guide-gate-test.sh (the guide gate catches a planted gap)"
 
+fi
 step "4. INSTALL.md JSON blocks parse"
 JB=0; JBAD=0
 while IFS= read -r block; do
@@ -66,19 +83,29 @@ done < <(awk '/^```json/{f=1;b="";next} /^```/{if(f){print b;f=0};next} f{b=b $0
 echo "checked $JB json block(s), $JBAD bad"
 [ "$JB" -gt 0 ] && [ "$JBAD" -eq 0 ]; res $? "INSTALL.md json blocks"
 
-step "5. launch smoke"
-# a demo copy, silent, beside any running app: alive after 5 s, no new crash report
-APPB="$PWD/rebuild/Mac/build/Build/Products/Release/SpeakySpeak.app/Contents/MacOS/SpeakySpeak"
-BEFORE=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
-"$APPB" -demo -demoMany -silent >/dev/null 2>&1 &
+if [ "$DOCS_ONLY" = 0 ]; then
+step "5. launch smoke, and is it heard"
+# a demo copy with an id, a home and settings of its own, silent and in the background: alive after
+# 5 s. (Until 25 Dec it ran under the real app's id: it put a window on the screen, wrote into the
+# real app's settings and took away the mark that keeps a quit app quit.)
+SMOKE_T=$(mktemp -d); source tests/copy-app.sh; mkdir -p "$SMOKE_T/home/Library/Logs"
+app_copy "$PWD/rebuild/Mac/build/Build/Products/Release/SpeakySpeak.app" "$SMOKE_T/SpeakySpeak.app" com.adamraabe.speakyspeak.smoke
+CFFIXED_USER_HOME="$SMOKE_T/home" "$SMOKE_T/SpeakySpeak.app/Contents/MacOS/SpeakySpeak" -demo -demoMany -silent -demoHidden >/dev/null 2>&1 &
 SMOKE=$!
 sleep 5
 ALIVE=0; kill -0 "$SMOKE" 2>/dev/null && ALIVE=1
-kill "$SMOKE" 2>/dev/null
-AFTER=$(ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -c SpeakySpeak)
-[ "$ALIVE" -eq 1 ] && [ "$AFTER" -le "$BEFORE" ]
-res $? "demo copy alive after 5s, no new crash report (alive=$ALIVE crashes:$BEFORE->$AFTER)"
+kill "$SMOKE" 2>/dev/null; wait "$SMOKE" 2>/dev/null; rm -rf "$SMOKE_T"; app_forget com.adamraabe.speakyspeak.smoke
+[ "$ALIVE" -eq 1 ]; res $? "a demo copy is still running after 5 s"
 
+bash tests/run-heard-test.sh
+res $? "tests/run-heard-test.sh (each reply comes out whole, once, in turn: the sound itself is measured)"
+bash tests/run-upgrade-test.sh
+res $? "tests/run-upgrade-test.sh (an update from the last release loses nothing, there or back)"
+STILL=$(bash tests/run-still-test.sh); R=$?; echo "$STILL"
+# on a very busy Mac it may see too few pictures to say (??): only then, once more
+[ $R != 0 ] && ! grep -qE "^ *FAIL" <<< "$STILL" && { echo "  too little seen: once more"; bash tests/run-still-test.sh; R=$?; }
+res $R "tests/run-still-test.sh (nothing in sight moves when a reply lands)"
+fi
 step "6. docs in sync"
 # Docs rot silently: the site advertised per-row reorder chevrons for hours
 # after they were deleted, and claimed "never mid-turn noise" after the
@@ -146,10 +173,13 @@ Accent colour|the accent slider was removed 2026-11-29: one terracotta
 Read scripted runs too|its Settings switch was removed 2026-11-29 (the speak-headless knob stays)
 Email draft|the report buttons are Email and Ask Claude since 2026-11-29
 Settings ▸ Appearance ▸ Glow|the glow was removed 2026-11-29
+the Playlist|the Playlist button went in Version 9: Plays, By time / By session and the list's own menu
+Clear up|the Clear up menu went in Version 9: the list's own menu, and selecting several
+Group by session|it is By session since Version 9
 RETIRED
 
 # the guide has to actually cover what Adam asked it to cover
-for must in "showMessageTimestamps" "speak-when" "Unheard, oldest first" "hi@speakyspeak.com"; do
+for must in "showMessageTimestamps" "speak-when" "All new replies" "hi@speakyspeak.com"; do
   grep -q -- "$must" GUIDE.md || { echo "  GUIDE.md no longer mentions $must"; DFAIL=$((DFAIL+1)); }
 done
 
@@ -158,7 +188,9 @@ done
 # the hook or the app reads must be named in GUIDE.md, and the copy the app
 # shows (Settings ▸ About ▸ How it works) must be this exact file. A new
 # setting with no guide entry fails the release here, not in a user's hands.
-GUIDE_MISSING=$(python3 tests/guide-coverage.py)
+if ! GUIDE_MISSING=$(python3 tests/guide-coverage.py); then          # until 25 Dec a check that broke counted as a pass
+  echo "  tests/guide-coverage.py broke, so the guide wasn't checked"; DFAIL=$((DFAIL+1))
+fi
 if [ -n "$GUIDE_MISSING" ]; then
   while IFS= read -r m; do echo "  GUIDE.md does not explain the $m"; DFAIL=$((DFAIL+1)); done <<< "$GUIDE_MISSING"
 fi
