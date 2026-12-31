@@ -54,10 +54,10 @@ One window. Open it from the menu bar (**Show the player**). It has the list of 
 - **A new reply says so.** The line at the top lights up with its session's name, a soft chime sounds, and a white button counts the ones waiting (**2 new**). Click the button to go to them. Nothing you're reading moves.
 - **The page**: every reply in full, in the list's order, laid out as Claude wrote it (lists, headings, tables, code). The passage being spoken is lit, and the page follows the voice, on into the next reply when it starts. A table lights up row by row; where its columns don't fit, on an iPhone say, each row becomes a short block.
 - **The orange ring** marks the reply being read, or the one you picked, in the list and on the page. When it is out of sight, a soft orange glow and a small arrow say which way it is. Click the arrow to go back to it.
-- **Clicking**: click a reply, in the list or on the page, and the ring moves to it. If something is playing, that reply plays now; if nothing is, it waits there for you to press play, so you can read in a quiet room. A double-click plays. Click a passage to play from there. Moved by accident? **⌘Z** goes back to where you were.
+- **Clicking**: click a reply in the list to read it. If another one is being read aloud, the voice carries on, and that reply's row keeps the little sound mark. **Double-click** a reply to hear it, or press **Return**. With nothing playing, the reply you click also waits for you to press play. On the page, click a passage to play from there. To go back to the words being read, press **⌘L** or click **Reading** at the top. Moved the voice by accident? **⌘Z** goes back to where you were.
 - **Narrow window**: the list first. Click a reply to open its page, and **Replies** at the top left goes back to the list (or swipe right with two fingers; on the iPhone and iPad, swipe from the left edge).
 
-What you're looking at stays where it is. New replies come in above or below it, and nothing on screen jumps. The page moves by itself only to keep up with the voice. Scroll away from the words being read and it stays where you put it, until you click the arrow or the line at the top.
+What you're looking at stays where it is. New replies come in above or below it, and nothing on screen jumps. The page moves by itself only to keep up with the voice. Scroll away from the words being read, or click another reply to read it, and it stays where you put it, until you click the arrow or the line at the top. When the voice begins the next reply, the page goes there too, once you have left it alone for 10 seconds, or 30 after a click.
 
 **The buttons at the bottom**, the same on every device:
 
@@ -74,7 +74,7 @@ When the app opens, nothing speaks by itself until you press play once. The repl
 
 ## The list
 
-Newest on top, each with its session's name and the time. A dot means not heard yet. A number says it plays by itself, and in which order. A reply you've heard has a ✓ and fades back. Each session has its own soft color. The newest 50 are in the list; older ones are behind a line at its end ("38 older replies", **Show**). Replies are kept for 7 days, then deleted from all your devices and your iCloud.
+Newest on top, each with its session's name and the time. A dot means not heard yet. A number says it plays by itself, and in which order. A reply you've heard has a ✓ and fades back. Each session has its own soft color. The newest 50 are in the list; older ones are behind a line at its end ("38 older replies", **Show**). Sorted by session, Show puts them in with their sessions, and a session with only older replies gets a row below the rest. Older replies never start by themselves. Replies are kept for 7 days, then deleted from all your devices and your iCloud.
 
 **Over the list:**
 
@@ -180,7 +180,8 @@ With the player in front:
 | **Space** | Play or pause. |
 | **← →** | Back or ahead 10 seconds. |
 | **⌘← ⌘→** | The previous or the next reply. |
-| **↑ ↓** | Move the ring to the reply above or below; it plays if the voice is going. |
+| **↑ ↓** | Show the reply above or below. The voice carries on. |
+| **Return** | Play the reply shown. |
 | **⌘L** | Go to the words being read, from wherever you are. |
 | **Shift-click**, **⌘-click** | Select everything up to that reply, or one more. |
 | **⌘A**, **⌘C**, **Delete** | Select all replies; copy or remove the selected ones. |
@@ -207,6 +208,7 @@ These files in `~/.claude/` change what is read and how it sounds. Create one wi
 | `speak-when` | When Claude is read. `end` (the default): once Claude finishes and waits for you. `substantial`: each step of a long run as it works, skipping short lines like "Let me check that". `all`: every line as it works. |
 | `speak-min-words` | The word count a line needs to be read in `substantial` mode. Default 15. |
 | `speak-skip-peers` | If this file exists, a turn another Claude session started (a cross-session message or idle notice, with nothing you typed) is not read aloud; a line in the hook log says so. Off when absent. |
+| `speak-words.json` | Your own words that the neural voice says wrong, with the sounds it should make: `{"Kyiv": "kˈiɪv"}`. The sounds are Kokoro's own signs; your Claude can write them for you. |
 | `speak-voice-kokoro` | The neural voice. Default `bf_lily`. The voices are listed in Kokoro's VOICES.md on Hugging Face (`af_heart`, `am_michael`, `bm_george` and the rest). |
 | `speak-engine` | `kokoro` or `say`. Absent picks Kokoro when it's installed. |
 | `speak-voice` | The macOS voice, when Kokoro isn't used. Absent picks the best one installed. |

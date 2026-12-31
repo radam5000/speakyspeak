@@ -2,6 +2,16 @@
 
 What changed in each SpeakySpeak release. The app offers updates itself: when a new version is out, its menu in the menu bar says **Update to Version N…**.
 
+## 10 (build 903, 2026-12-30)
+
+**Click to read, double-click to hear.** Clicking a reply in the list only shows it now, and whatever is being read aloud carries on. Double-click a reply to hear it, or press Return. The up and down arrows show the reply above or below in the same way.
+
+**The page keeps up with the voice.** Sometimes a new reply started and the page stayed on the old one. Now it goes to each reply as it begins. If you've scrolled somewhere else or clicked another reply, it waits until you've left it alone for a moment.
+
+**Older replies join their sessions.** With the list sorted by session, Show used to put the older replies in a second list underneath. Now they go in with their own sessions, one row for each, and a session you haven't used for a while shows up below the rest.
+
+**Teach the voice a word.** If it says a name wrong, ask your Claude to put the right sound in `~/.claude/speak-words.json`. The guide says how.
+
 ## 9 (build 895, 2026-12-29)
 
 **The player is new.** It has the same feed and the same voice, with fewer buttons and menus. Your replies, what you've heard and your settings are all still there. A Mac and an iPhone on different versions keep working together, so update each when it suits you.

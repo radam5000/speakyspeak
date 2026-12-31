@@ -8,6 +8,8 @@ The voice runs on your Mac. No cloud text to speech, no API keys, no subscriptio
 
 It is a playback layer, not a voice mode: it never touches your input, so you keep typing normally and just hear the answers.
 
+SpeakySpeak is independent: it isn't made by or affiliated with Anthropic.
+
 ## How to use it
 
 [GUIDE.md](GUIDE.md) is the full reference: how a reply gets from Claude to your ears, every control, what plays by itself, and a suggested setup for running several sessions at once.

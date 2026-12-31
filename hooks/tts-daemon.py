@@ -75,6 +75,44 @@ def say_as(text):
         " dot " if m.group(1) else "", m.group(2), SAY_AS_LOWER[m.group(2).lower()]), text)
 
 
+# A person's own words: ~/.claude/speak-words.json, {"Kyiv": "kˈiɪv"}, exact case, the same
+# phonemes as above. No file, no difference. On Adam's Pro, Readfreq keeps it up to date with the
+# names Claude found said wrong in his articles (Adam, 12/30: "yes, speakyspeak can also use
+# the fixes"; readfreq/bin/proof.py). Read again when it changes, so nothing needs a restart.
+OWN_WORDS = os.path.expanduser("~/.claude/speak-words.json")
+OWN = {"at": None, "words": {}, "re": None}
+
+
+def own_words(text):
+    try:
+        at = os.stat(OWN_WORDS).st_mtime
+    except OSError:
+        return text
+    if at != OWN["at"]:
+        OWN["at"] = at
+        try:
+            with open(OWN_WORDS) as f:
+                words = {w: ps for w, ps in json.load(f).items()
+                         if isinstance(ps, str) and ps and not re.search(r"[/()\[\]]", ps) and re.fullmatch(r"\w(?:[\w'’.&-]*\w)?", w)}
+        except (OSError, ValueError, AttributeError) as e:
+            log("speak-words.json can't be read (non-fatal): %r" % e)
+            words = {}
+        OWN["words"] = words
+        OWN["re"] = re.compile(r"\[[^\]]*\]\(/[^/]*/\)|(?<![\w./@\[-])(%s)(['’]s)?(?![\w\]/@-]|\.\w)" % "|".join(
+            re.escape(w) for w in sorted(words, key=len, reverse=True))) if words else None
+    if not OWN["re"]:
+        return text
+
+    def put(m):
+        if not m.group(1):
+            return m.group(0)                    # marked already
+        ps = OWN["words"][m.group(1)]
+        if m.group(2):
+            ps += "ᵻz" if ps[-1] in "szʃʒʧʤ" else "s" if ps[-1] in "ptkfθ" else "z"
+        return "[%s%s](/%s/)" % (m.group(1), m.group(2) or "", ps)
+    return OWN["re"].sub(put, text)
+
+
 def log(msg):
     try:
         with open(LOG, "a") as f:
@@ -269,7 +307,7 @@ def main():
                 CAPTURED = []
                 try:
                     with quiet():
-                        generate_audio(text=say_as(text), model=model, voice=voice, speed=speed,
+                        generate_audio(text=own_words(say_as(text)), model=model, voice=voice, speed=speed,
                                        join_audio=True, file_prefix=scratch,
                                        audio_format="wav", verbose=False)
                     captured = CAPTURED
